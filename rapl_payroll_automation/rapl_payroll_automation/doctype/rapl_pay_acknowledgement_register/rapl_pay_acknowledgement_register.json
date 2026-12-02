@@ -1,0 +1,303 @@
+{
+  "doctype": "DocType",
+  "name": "RAPL Pay Acknowledgement Register",
+  "module": "RAPL Payroll Automation",
+  "is_submittable": 1,
+  "autoname": "autoname",
+  "engine": "InnoDB",
+  "track_changes": 1,
+  "sort_field": "start_date",
+  "sort_order": "DESC",
+  "fields": [
+    {
+      "fieldname": "start_date",
+      "fieldtype": "Date",
+      "label": "From Date",
+      "reqd": 1,
+      "set_only_once": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "end_date",
+      "fieldtype": "Date",
+      "label": "To Date",
+      "reqd": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "column_break_head",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "month_label",
+      "fieldtype": "Data",
+      "label": "Month",
+      "read_only": 1,
+      "in_list_view": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "verification_code",
+      "fieldtype": "Data",
+      "label": "Verification code",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "Printed on every page. Changes if anyone's printed figures change.",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "figures_hash",
+      "fieldtype": "Data",
+      "label": "Figures hash",
+      "read_only": 1,
+      "hidden": 1,
+      "no_copy": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "section_bands",
+      "fieldtype": "Section Break",
+      "label": "Late mark bands on the sheet",
+      "collapsible": 1
+    },
+    {
+      "fieldname": "band_1_label",
+      "fieldtype": "Data",
+      "label": "Band 1",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_1_time",
+      "fieldtype": "Data",
+      "label": "Band 1 time",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_2_label",
+      "fieldtype": "Data",
+      "label": "Band 2",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_2_time",
+      "fieldtype": "Data",
+      "label": "Band 2 time",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_3_label",
+      "fieldtype": "Data",
+      "label": "Band 3",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_3_time",
+      "fieldtype": "Data",
+      "label": "Band 3 time",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "column_break_bands",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "band_4_label",
+      "fieldtype": "Data",
+      "label": "Band 4",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_4_time",
+      "fieldtype": "Data",
+      "label": "Band 4 time",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_5_label",
+      "fieldtype": "Data",
+      "label": "Band 5",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "band_5_time",
+      "fieldtype": "Data",
+      "label": "Band 5 time",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "section_counts",
+      "fieldtype": "Section Break",
+      "label": "Progress"
+    },
+    {
+      "fieldname": "signed_count",
+      "fieldtype": "Int",
+      "label": "Signed",
+      "read_only": 1,
+      "no_copy": 1,
+      "in_list_view": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "disputed_count",
+      "fieldtype": "Int",
+      "label": "Disputed",
+      "read_only": 1,
+      "no_copy": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "column_break_counts",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "pending_count",
+      "fieldtype": "Int",
+      "label": "Not yet signed",
+      "read_only": 1,
+      "no_copy": 1,
+      "in_list_view": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "exempt_count",
+      "fieldtype": "Int",
+      "label": "Exempt",
+      "read_only": 1,
+      "no_copy": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "section_rows",
+      "fieldtype": "Section Break",
+      "label": "Employees"
+    },
+    {
+      "fieldname": "rows",
+      "fieldtype": "Table",
+      "label": "Rows",
+      "options": "RAPL Pay Acknowledgement Row",
+      "allow_on_submit": 1,
+      "cannot_add_rows": 1,
+      "cannot_delete_rows": 1
+    },
+    {
+      "fieldname": "section_scans",
+      "fieldtype": "Section Break",
+      "label": "Signed sheet"
+    },
+    {
+      "fieldname": "page_count",
+      "fieldtype": "Int",
+      "label": "Pages printed",
+      "read_only": 1,
+      "no_copy": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "all_pages_attached",
+      "fieldtype": "Check",
+      "label": "All signed pages are attached",
+      "no_copy": 1,
+      "allow_on_submit": 1,
+      "description": "Tick once every page of the signed sheet is in the scans below."
+    },
+    {
+      "fieldname": "scans",
+      "fieldtype": "Table",
+      "label": "Scans",
+      "options": "RAPL Pay Acknowledgement Scan",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "amended_from",
+      "fieldtype": "Link",
+      "label": "Amended From",
+      "options": "RAPL Pay Acknowledgement Register",
+      "read_only": 1,
+      "no_copy": 1,
+      "print_hide": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "HR Manager",
+      "read": 1,
+      "print": 1,
+      "report": 1,
+      "export": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1,
+      "submit": 1,
+      "cancel": 1,
+      "amend": 1
+    },
+    {
+      "role": "HR User",
+      "read": 1,
+      "print": 1,
+      "report": 1,
+      "export": 1,
+      "write": 1,
+      "create": 1,
+      "submit": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "print": 1,
+      "report": 1,
+      "export": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1,
+      "submit": 1,
+      "cancel": 1,
+      "amend": 1
+    }
+  ],
+  "field_order": [
+    "start_date",
+    "end_date",
+    "column_break_head",
+    "month_label",
+    "verification_code",
+    "figures_hash",
+    "section_bands",
+    "band_1_label",
+    "band_1_time",
+    "band_2_label",
+    "band_2_time",
+    "band_3_label",
+    "band_3_time",
+    "column_break_bands",
+    "band_4_label",
+    "band_4_time",
+    "band_5_label",
+    "band_5_time",
+    "section_counts",
+    "signed_count",
+    "disputed_count",
+    "column_break_counts",
+    "pending_count",
+    "exempt_count",
+    "section_rows",
+    "rows",
+    "section_scans",
+    "page_count",
+    "all_pages_attached",
+    "scans",
+    "amended_from"
+  ]
+}

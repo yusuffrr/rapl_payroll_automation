@@ -1,0 +1,291 @@
+{
+  "doctype": "DocType",
+  "name": "RAPL Pay Acknowledgement Row",
+  "module": "RAPL Payroll Automation",
+  "istable": 1,
+  "editable_grid": 0,
+  "engine": "InnoDB",
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "employee",
+      "fieldtype": "Link",
+      "label": "Employee",
+      "options": "Employee",
+      "reqd": 1,
+      "in_list_view": 1,
+      "columns": 1
+    },
+    {
+      "fieldname": "employee_name",
+      "fieldtype": "Data",
+      "label": "Name",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 2
+    },
+    {
+      "fieldname": "designation",
+      "fieldtype": "Data",
+      "label": "Designation",
+      "read_only": 1
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Select",
+      "label": "Status",
+      "options": "Pending\nSigned\nDisputed\nExempt",
+      "default": "Pending",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_net_pay",
+      "fieldtype": "Currency",
+      "label": "Net pay signed for",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 2,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "slip_check",
+      "fieldtype": "Select",
+      "label": "Salary Slip check",
+      "options": "Not checked\nMatches\nChanged after signing",
+      "default": "Not checked",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 2,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "section_printed",
+      "fieldtype": "Section Break",
+      "label": "As printed on the sheet"
+    },
+    {
+      "fieldname": "printed_present",
+      "fieldtype": "Float",
+      "label": "Present",
+      "read_only": 1,
+      "precision": "1"
+    },
+    {
+      "fieldname": "printed_half_days",
+      "fieldtype": "Float",
+      "label": "of which half days",
+      "read_only": 1,
+      "precision": "1"
+    },
+    {
+      "fieldname": "printed_absent",
+      "fieldtype": "Float",
+      "label": "Absent",
+      "read_only": 1,
+      "precision": "1"
+    },
+    {
+      "fieldname": "column_break_printed",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "printed_late_marks",
+      "fieldtype": "Int",
+      "label": "Late marks",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_late_detail",
+      "fieldtype": "Data",
+      "label": "Late mark bands",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_band_1",
+      "fieldtype": "Int",
+      "label": "Late marks band 1",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_band_2",
+      "fieldtype": "Int",
+      "label": "Late marks band 2",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_band_3",
+      "fieldtype": "Int",
+      "label": "Late marks band 3",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_band_4",
+      "fieldtype": "Int",
+      "label": "Late marks band 4",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_band_5",
+      "fieldtype": "Int",
+      "label": "Late marks band 5",
+      "read_only": 1
+    },
+    {
+      "fieldname": "printed_ot_hours",
+      "fieldtype": "Float",
+      "label": "OT hours",
+      "read_only": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "extra_page",
+      "fieldtype": "Check",
+      "label": "Added after first print",
+      "read_only": 1,
+      "description": "Printed on the extra page (Print extra page)."
+    },
+    {
+      "fieldname": "section_signed",
+      "fieldtype": "Section Break",
+      "label": "At signing"
+    },
+    {
+      "fieldname": "signed_present",
+      "fieldtype": "Float",
+      "label": "Present",
+      "read_only": 1,
+      "precision": "1",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_absent",
+      "fieldtype": "Float",
+      "label": "Absent",
+      "read_only": 1,
+      "precision": "1",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_late_marks",
+      "fieldtype": "Int",
+      "label": "Late marks",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_late_detail",
+      "fieldtype": "Data",
+      "label": "Late mark bands",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_ot_hours",
+      "fieldtype": "Float",
+      "label": "OT hours",
+      "read_only": 1,
+      "precision": "2",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "column_break_signed",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "correction",
+      "fieldtype": "Small Text",
+      "label": "Correction (printed → signed)",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "dispute_note",
+      "fieldtype": "Small Text",
+      "label": "Dispute note",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "exempt_reason",
+      "fieldtype": "Small Text",
+      "label": "Exempt reason",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_at",
+      "fieldtype": "Datetime",
+      "label": "Marked at",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "signed_by",
+      "fieldtype": "Link",
+      "label": "Marked by",
+      "options": "User",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "section_slip",
+      "fieldtype": "Section Break",
+      "label": "Salary Slip"
+    },
+    {
+      "fieldname": "salary_slip",
+      "fieldtype": "Link",
+      "label": "Salary Slip",
+      "options": "Salary Slip",
+      "read_only": 1,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "slip_net_pay",
+      "fieldtype": "Currency",
+      "label": "Salary Slip net pay",
+      "read_only": 1,
+      "allow_on_submit": 1
+    }
+  ],
+  "field_order": [
+    "employee",
+    "employee_name",
+    "designation",
+    "status",
+    "signed_net_pay",
+    "slip_check",
+    "section_printed",
+    "printed_present",
+    "printed_half_days",
+    "printed_absent",
+    "column_break_printed",
+    "printed_late_marks",
+    "printed_late_detail",
+    "printed_band_1",
+    "printed_band_2",
+    "printed_band_3",
+    "printed_band_4",
+    "printed_band_5",
+    "printed_ot_hours",
+    "extra_page",
+    "section_signed",
+    "signed_present",
+    "signed_absent",
+    "signed_late_marks",
+    "signed_late_detail",
+    "signed_ot_hours",
+    "column_break_signed",
+    "correction",
+    "dispute_note",
+    "exempt_reason",
+    "signed_at",
+    "signed_by",
+    "section_slip",
+    "salary_slip",
+    "slip_net_pay"
+  ]
+}

@@ -42,6 +42,11 @@ doc_events = {
 	"Salary Slip": {
 		"before_validate": "rapl_payroll_automation.api.salary_slip_hooks.set_precomputed_fields",
 		"validate": "rapl_payroll_automation.api.salary_slip_hooks.correct_statutory_deductions",
+		# Pay Acknowledgement Register (api/pay_acknowledgement.py): no slip is
+		# submitted unless the worker signed for exactly its net pay.
+		"before_submit": "rapl_payroll_automation.api.pay_acknowledgement.before_salary_slip_submit",
+		"on_submit": "rapl_payroll_automation.api.pay_acknowledgement.on_salary_slip_submit",
+		"on_cancel": "rapl_payroll_automation.api.pay_acknowledgement.on_salary_slip_cancel",
 	},
 	"Employee Advance": {
 		"validate": "rapl_payroll_automation.api.employee_advance.update_outstanding_balance",

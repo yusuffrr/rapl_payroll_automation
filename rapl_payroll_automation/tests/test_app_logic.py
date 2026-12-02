@@ -956,3 +956,80 @@ class PayrollEntryNaming(unittest.TestCase):
 
 	def test_posting_date_when_no_start_date(self):
 		self.assertEqual(self.name(posting_date="2026-08-31"), "PE-08/2026-2027-1")
+
+
+from rapl_payroll_automation.api import pay_acknowledgement as pack  # noqa: E402
+
+
+class PayAcknowledgementRegister(unittest.TestCase):
+	"""What the register prints, what counts as a correction, and when a
+	Salary Slip may be submitted."""
+
+	def test_hhmm(self):
+		self.assertEqual(pack.hhmm(4.5), "4:30")
+		self.assertEqual(pack.hhmm(0), "0:00")
+		self.assertEqual(pack.hhmm(12.2583), "12:15")   # 12 h 15.5 min rounds to the minute
+		self.assertEqual(pack.hhmm(None), "0:00")
+
+	def test_late_detail_follows_band_order(self):
+		self.assertEqual(pack.late_detail({"1/4": 2, "1/6": 1}, ["1/6", "1/4"]), (3, "1x1/6, 2x1/4"))
+		self.assertEqual(pack.late_detail({"1/4": 0}, ["1/6", "1/4"]), (0, ""))
+		self.assertEqual(pack.late_detail({}, None), (0, ""))
+
+	def test_attendance_figures(self):
+		f = pack.attendance_figures({"present": 24, "half_day": 2, "absent": 1, "no_record": 1,
+									 "band_counts": {"1/4": 2}, "overtime_hours": 4.5}, ["1/6", "1/4"])
+		self.assertEqual(f["present"], 25.0)   # half days count half
+		self.assertEqual(f["absent"], 3.0)     # absent + no record + unpaid halves
+		self.assertEqual((f["late_marks"], f["late_detail"]), (2, "2x1/4"))
+		self.assertEqual(f["ot_hours"], 4.5)
+
+	def test_correction_text(self):
+		printed = {"present": 25, "absent": 3, "late_marks": 2, "late_detail": "2x1/4", "ot_hours": 2.5}
+		self.assertEqual(pack.correction_text(printed, dict(printed)), "")
+		now = dict(printed, ot_hours=4.5, absent=2, present=26)
+		self.assertEqual(pack.correction_text(printed, now), "Present 25 -> 26; Absent 3 -> 2; OT 2:30 -> 4:30")
+		self.assertIn("LM 2 (2x1/4) -> 1 (1x1/4)",
+					  pack.correction_text(printed, dict(printed, late_marks=1, late_detail="1x1/4")))
+		# A few seconds of OT that do not change the printed minute are not a correction.
+		self.assertEqual(pack.correction_text(printed, dict(printed, ot_hours=2.5001)), "")
+
+	def row(self, **kw):
+		r = {"employee": "41", "printed_present": 24.5, "printed_absent": 6.5, "printed_late_marks": 0,
+			 "printed_late_detail": "", "printed_ot_hours": 2.5}
+		r.update(kw)
+		return r
+
+	def test_register_hash(self):
+		a = pack.register_hash([self.row(), self.row(employee="92")])
+		self.assertEqual(a, pack.register_hash([self.row(employee="92"), self.row()]))   # order-free
+		self.assertNotEqual(a, pack.register_hash([self.row(printed_ot_hours=3), self.row(employee="92")]))
+		self.assertEqual(pack.verification_code("a1b2c3d4e5"), "A1B2-C3D4")
+
+	def test_slip_problem(self):
+		signed = {"status": "Signed", "signed_net_pay": 23588}
+		self.assertIsNone(pack.slip_problem(signed, 1, 23588.0))
+		self.assertIn("signed for 23588.00", pack.slip_problem(signed, 1, 23876))
+		self.assertIn("not submitted", pack.slip_problem(signed, 0, 23588))
+		self.assertIn("no Pay Acknowledgement Register", pack.slip_problem(None, None, 1))
+		self.assertIn("not on", pack.slip_problem(None, 1, 1))
+		self.assertIn("Disputed", pack.slip_problem({"status": "Disputed"}, 1, 1))
+		self.assertIn("Pending", pack.slip_problem({"status": "Pending"}, 1, 1))
+		self.assertIsNone(pack.slip_problem({"status": "Exempt"}, 1, 999))
+
+	def test_batch_error_is_not_a_validation_error(self):
+		# HRMS skips a slip that raises ValidationError and submits the rest,
+		# leaving the skipped ones without an accrual Journal Entry later.
+		self.assertFalse(issubclass(pack.PayAcknowledgementMissing, frappe.ValidationError))
+
+
+class PayAcknowledgementBandColumns(unittest.TestCase):
+	def test_columns_follow_band_order(self):
+		self.assertEqual(pack.band_columns(["1/6", "1/4", "1/2"], {"1/4": 2, "1/6": 1}), [1, 2, 0, 0, 0])
+
+	def test_band_beyond_last_column_is_not_dropped(self):
+		labels = ["a", "b", "c", "d", "e"]
+		self.assertEqual(pack.band_columns(labels, {"e": 1, "f": 2}), [0, 0, 0, 0, 3])
+
+	def test_no_bands(self):
+		self.assertEqual(pack.band_columns([], {}), [0, 0, 0, 0, 0])

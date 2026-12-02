@@ -35,6 +35,8 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		leave: new Map(),     // employee -> Set of ticked absent dates
 		netpay_busy: new Set(), // employees with a Compute net pay call running
 		netver: new Map(),      // employee -> bumps on every edit that changes net pay
+		ack: new Map(),         // employee -> Pay Acknowledgement Register row {status, signed_net_pay, correction}
+		ack_register: null,     // the loaded month's register name, if any
 	};
 
 	const month_field = page.add_field({
@@ -71,6 +73,19 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 	`).appendTo(page.main);
 
 	page.set_primary_action(__("Load"), load);
+	page.add_inner_button(__("Acknowledgement register"), () => {
+		const range = state.data ? loaded_period() : period();
+		if (!range) return;
+		frappe.call({
+			method: "rapl_payroll_automation.api.pay_acknowledgement.open_register",
+			args: { start_date: range.start, end_date: range.end },
+			freeze: true,
+			freeze_message: __("Preparing the register..."),
+			callback(r) {
+				if (r.message) frappe.set_route("Form", "RAPL Pay Acknowledgement Register", r.message);
+			},
+		});
+	});
 
 	function year_options() {
 		const now = new Date().getFullYear();
@@ -168,6 +183,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				state.data = r.message;
 				state.selected.clear();
 				state.netpay.clear();
+				load_ack_status(range);
 				// Every recoverable advance starts ticked -- HR usually recovers
 				// everything and unticks the exceptions. A reload of the SAME
 				// view keeps what HR unticked: re-ticking it silently after an
@@ -474,6 +490,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				<span>${__("Net")} <b class="ac-net">${format_currency(res.net_pay)}</b></span>
 				<span class="ea-dim">${res.month_in_progress ? __("month-to-date, up to {0}", [frappe.datetime.str_to_user(res.through_date || "")]) : __("provisional")} &middot; ${flt(res.payment_days, 2)}/${flt(res.total_working_days, 2)} ${__("days")}</span>
 				<span class="ac-spacer"></span>
+				${res.month_in_progress ? "" : ack_controls(g.employee)}
 				<span class="ac-pay-toggle">${__("breakdown")} ${open ? "&#9652;" : "&#9662;"}</span>
 			</div>
 			${open ? `
@@ -961,6 +978,147 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				if (state.data) render();
 			},
 		});
+	});
+
+	// ------------------------------------------------- pay acknowledgement
+	//
+	// The month's Pay Acknowledgement Register is printed beforehand. When a
+	// worker comes to the desk: Compute net pay (shown on screen), the worker
+	// signs their row, HR clicks Signed -- which stores the net pay and the
+	// figures at that moment (api/pay_acknowledgement.py). Not optional:
+	// a Salary Slip cannot be submitted for a worker who has not signed.
+
+	function load_ack_status(range) {
+		state.ack = new Map();
+		state.ack_register = null;
+		frappe.call({
+			method: "rapl_payroll_automation.api.pay_acknowledgement.get_row_status",
+			args: { start_date: range.start, end_date: range.end },
+			callback(r) {
+				const m = r.message || {};
+				state.ack_register = m.register || null;
+				Object.entries(m.rows || {}).forEach(([emp, row]) => state.ack.set(emp, row));
+				if (state.data) render();
+			},
+		});
+	}
+
+	function ack_controls(emp) {
+		if (!state.ack_register) {
+			return `<span class="ea-dim" title="${__("Create it with the Acknowledgement register button")}">${__("no register yet")}</span>`;
+		}
+		const row = state.ack.get(emp);
+		if (!row) return `<span class="ea-late">${__("not on the register")}</span>`;
+		const badge = {
+			Signed: `<span class="indicator-pill green">${__("Signed")} ${format_currency(row.signed_net_pay)}</span>`,
+			Disputed: `<span class="indicator-pill orange">${__("Disputed")}</span>`,
+			Exempt: `<span class="indicator-pill gray">${__("Exempt")}</span>`,
+		}[row.status] || `<span class="indicator-pill blue">${__("Not signed")}</span>`;
+		const exempt = frappe.user.has_role("HR Manager")
+			? `<button class="btn btn-xs btn-default ac-ack-exempt" data-employee="${esc_attr(emp)}">${__("Exempt")}</button>` : "";
+		return `${badge}
+			<button class="btn btn-xs btn-primary ac-ack-signed" data-employee="${esc_attr(emp)}">${__("Signed")}</button>
+			<button class="btn btn-xs btn-default ac-ack-disputed" data-employee="${esc_attr(emp)}">${__("Disputed")}</button>
+			${exempt}`;
+	}
+
+	function ack_group(btn) {
+		const emp = String($(btn).attr("data-employee"));
+		const g = state.data && state.data.groups.find((x) => x.employee === emp);
+		if (!g) frappe.show_alert({ message: __("Reload the console and try again."), indicator: "orange" });
+		return [emp, g];
+	}
+
+	$body.on("click", ".ac-ack-signed", function (e) {
+		e.stopPropagation();
+		const [emp, g] = ack_group(this);
+		if (!g) return;
+		if (state.pending.size) {
+			frappe.msgprint(__("Save or discard your attendance changes first: the worker signs for saved figures."));
+			return;
+		}
+		const range = loaded_period();
+		const shown = (state.netpay.get(emp) || {}).net_pay;
+		frappe.confirm(
+			__("Has {0} checked their row on the sheet and seen the net pay {1} on screen, and signed?",
+				[frappe.utils.escape_html(g.employee_name || emp), format_currency(shown)]),
+			() => frappe.call({
+				method: "rapl_payroll_automation.api.pay_acknowledgement.mark_signed",
+				args: {
+					employee: emp, start_date: range.start, end_date: range.end,
+					overtime: ov(emp, "amount", g.entry.ot_amount) || 0,
+					late_mark: ov(emp, "late_amount", g.entry.late_amount) || 0,
+					advance: advance_total(g),
+				},
+				freeze: true,
+				callback(r) {
+					const m = r.message || {};
+					state.ack.set(emp, { status: "Signed", signed_net_pay: m.net_pay, correction: m.correction });
+					render();
+					if (Math.abs(flt(m.net_pay) - flt(shown)) > 0.005) {
+						frappe.msgprint({
+							title: __("Net pay changed"),
+							indicator: "red",
+							message: __("Net pay is now {0}, not {1} as computed earlier (something changed in between). This is the amount saved as signed for: make sure the worker has seen it.",
+								[format_currency(m.net_pay), format_currency(shown)])
+								+ (m.correction ? `<br><br>${__("Also write")}: <b>${frappe.utils.escape_html(m.correction)}</b>` : ""),
+						});
+					} else if (m.correction) {
+						frappe.msgprint({
+							title: __("Overwrite the printed figures"),
+							indicator: "orange",
+							message: __("The figures changed since the sheet was printed. Overwrite them on {0}'s row and have the worker initial the change:", [frappe.utils.escape_html(g.employee_name || emp)])
+								+ `<br><br><b>${frappe.utils.escape_html(m.correction)}</b>`,
+						});
+					} else {
+						frappe.show_alert({ message: __("Signed for {0}", [format_currency(m.net_pay)]), indicator: "green" });
+					}
+				},
+			})
+		);
+	});
+
+	$body.on("click", ".ac-ack-disputed", function (e) {
+		e.stopPropagation();
+		const [emp, g] = ack_group(this);
+		if (!g) return;
+		const range = loaded_period();
+		frappe.prompt(
+			{ fieldname: "note", fieldtype: "Small Text", reqd: 1, label: __("What does the worker dispute?") },
+			(v) => frappe.call({
+				method: "rapl_payroll_automation.api.pay_acknowledgement.mark_disputed",
+				args: { employee: emp, start_date: range.start, end_date: range.end, note: v.note },
+				callback() {
+					const row = state.ack.get(emp) || {};
+					state.ack.set(emp, Object.assign({}, row, { status: "Disputed" }));
+					render();
+					frappe.show_alert({ message: __("Marked Disputed. Fix it here, then click Signed once the worker signs."), indicator: "orange" }, 8);
+				},
+			}),
+			__("Disputed: {0}", [g.employee_name || emp]),
+			__("Save")
+		);
+	});
+
+	$body.on("click", ".ac-ack-exempt", function (e) {
+		e.stopPropagation();
+		const [emp, g] = ack_group(this);
+		if (!g) return;
+		const range = loaded_period();
+		frappe.prompt(
+			{ fieldname: "reason", fieldtype: "Small Text", reqd: 1, label: __("Why can this worker not sign? (e.g. left on 28 Oct)") },
+			(v) => frappe.call({
+				method: "rapl_payroll_automation.api.pay_acknowledgement.mark_exempt",
+				args: { employee: emp, start_date: range.start, end_date: range.end, reason: v.reason },
+				callback() {
+					const row = state.ack.get(emp) || {};
+					state.ack.set(emp, Object.assign({}, row, { status: "Exempt" }));
+					render();
+				},
+			}),
+			__("Exempt from signing: {0}", [g.employee_name || emp]),
+			__("Save")
+		);
 	});
 
 	$body.on("click", ".ac-pay-toggle", function (e) {

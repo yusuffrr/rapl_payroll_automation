@@ -1,0 +1,23 @@
+{
+  "doctype": "Report",
+  "name": "Pay Acknowledgement Status",
+  "ref_doctype": "RAPL Pay Acknowledgement Register",
+  "report_name": "Pay Acknowledgement Status",
+  "report_type": "Script Report",
+  "is_standard": "Yes",
+  "module": "RAPL Payroll Automation",
+  "add_total_row": 0,
+  "disabled": 0,
+  "prepared_report": 0,
+  "roles": [
+    {
+      "role": "HR Manager"
+    },
+    {
+      "role": "HR User"
+    },
+    {
+      "role": "System Manager"
+    }
+  ]
+}

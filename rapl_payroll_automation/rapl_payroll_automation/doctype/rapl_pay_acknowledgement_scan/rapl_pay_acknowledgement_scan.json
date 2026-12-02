@@ -1,0 +1,52 @@
+{
+  "doctype": "DocType",
+  "name": "RAPL Pay Acknowledgement Scan",
+  "module": "RAPL Payroll Automation",
+  "istable": 1,
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "scan",
+      "fieldtype": "Attach",
+      "label": "Scan",
+      "reqd": 1,
+      "in_list_view": 1,
+      "columns": 4,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "note",
+      "fieldtype": "Data",
+      "label": "Note",
+      "in_list_view": 1,
+      "columns": 4,
+      "description": "e.g. pages 1-3, or page 2 re-scanned after re-signing",
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "uploaded_by",
+      "fieldtype": "Link",
+      "label": "Uploaded by",
+      "options": "User",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 2,
+      "allow_on_submit": 1
+    },
+    {
+      "fieldname": "uploaded_on",
+      "fieldtype": "Datetime",
+      "label": "Uploaded on",
+      "read_only": 1,
+      "allow_on_submit": 1
+    }
+  ],
+  "field_order": [
+    "scan",
+    "note",
+    "uploaded_by",
+    "uploaded_on"
+  ]
+}
