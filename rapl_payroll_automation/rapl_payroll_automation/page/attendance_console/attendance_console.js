@@ -360,11 +360,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 							</div>
 						</div>
 						<div class="ac-emp-counts">
-							<span title="${__("Worked days + weekly offs/holidays + half days at 0.5")}">${__("Present")} <b>${flt(s.payable_days, 1)}</b></span>
-							<span class="ea-dim">(${__("worked {0}", [s.worked_days || 0])} + ${__("off {0}", [s.off_days || 0])}${s.half_days_unpaid ? ` + ${__("half {0}", [flt(s.half_days_unpaid * 0.5, 1)])}` : ""}${s.wfh ? `, ${__("incl. {0} WFH", [s.wfh])}` : ""})</span>
-							&nbsp;&middot;&nbsp; ${__("Half day")} <b>${s.half_day}</b>
-							&nbsp;&middot;&nbsp; ${__("Leave")} <b>${s.on_leave}</b>
-							&nbsp;&middot;&nbsp; ${__("Absent")} <b>${s.absent}</b>
+							${render_day_counts(s)}
 						</div>
 						${render_leave_head(g)}
 						${open ? "" : `<div class="ac-emp-money">
@@ -488,6 +484,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		return `
 			<div class="ac-netpay-bar" data-employee="${esc_attr(g.employee)}">
 				<b>${__("Computed pay")}</b>
+				${flt(g.monthly_gross) ? `<span class="ac-emp-gross" title="${__("Full monthly salary: Base of the Salary Structure Assignment in force for this month, before days, OT and deductions")}">${__("Monthly gross")} <b>${format_currency(g.monthly_gross, null, 0)}</b> &rarr;</span>` : ""}
 				<span>${__("Net")} <b class="ac-net">${format_currency(res.net_pay)}</b></span>
 				<span class="ea-dim">${res.month_in_progress ? __("month-to-date, up to {0}", [frappe.datetime.str_to_user(res.through_date || "")]) : __("provisional")} &middot; ${flt(res.payment_days, 2)}/${flt(res.total_working_days, 2)} ${__("days")}</span>
 				<span class="ac-spacer"></span>
@@ -532,6 +529,26 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 					<div class="ea-dim ac-pay-note">${__("Nothing is saved. Overtime, Late Mark and Advance are not yet submitted — this figure moves if attendance changes.")}</div>
 				</div>
 			</div>` : ""}`;
+	}
+
+	// "Present 27.5 = Worked 19 + Weekly off 7 + 3 half days (1.5)": the
+	// paid-day figure and exactly what makes it up, each count shown once.
+	// (It used to show "half 1.5" in brackets AND "Half day 3" beside it --
+	// the same days twice, in two different units.)
+	function render_day_counts(s) {
+		const half = s.half_days_unpaid || 0;
+		const parts = [
+			`${__("Worked")} <b>${s.worked_days || 0}</b>${s.wfh ? ` <span class="ea-dim">(${__("{0} WFH", [s.wfh])})</span>` : ""}`,
+			`${__("Weekly off / holiday")} <b>${s.off_days || 0}</b>`,
+		];
+		if (half) parts.push(`<b>${half}</b> ${half === 1 ? __("half day") : __("half days")} <span class="ea-dim">(${flt(half * 0.5, 1)})</span>`);
+		const others = [];
+		if (s.on_leave) others.push(`${__("Leave")} <b>${s.on_leave}</b>`);
+		others.push(`${__("Absent")} <b>${s.absent || 0}</b>`);
+		if (s.missing_days) others.push(`<span class="ea-late" title="${__("Working days with no attendance record: unpaid until marked")}">${__("No record")} <b>${s.missing_days}</b></span>`);
+		return `<span title="${__("Days paid: worked days + weekly offs and holidays + half a day for each half day")}">${__("Present")} <b>${flt(s.payable_days, 1)}</b></span>
+			<span class="ea-dim">=</span> ${parts.join(` <span class="ea-dim">+</span> `)}
+			&nbsp;&middot;&nbsp; ${others.join("&nbsp;&middot;&nbsp;")}`;
 	}
 
 	function render_manual_deductions(emp, res) {

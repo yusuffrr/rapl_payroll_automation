@@ -332,6 +332,9 @@ def get_console_data(start_date=None, end_date=None, employees=None, only_flagge
 			"relieving_date": str(emp.relieving_date) if emp.relieving_date else None,
 			"can_create": emp.status == "Active",
 			"ot_eligible": pre["ot_eligible"].get(emp.name, False),
+			# Base of the Salary Structure Assignment in force for this month
+			# (what the slip pays from); shown next to the name.
+			"monthly_gross": flt(pre["monthly"].get(emp.name), 2),
 			"summary": summary,
 			"entry": _entry_preview(emp, start_date, end_date, summary, bands, settings, pre),
 			"advances": pre["advances"].get(emp.name, []),
