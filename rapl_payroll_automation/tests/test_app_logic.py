@@ -1060,3 +1060,164 @@ class PayStatementDays(unittest.TestCase):
 			   "late_mark_band": "1/4"}
 		line = pst.day_line(self.row(attendance=att))
 		self.assertEqual((line["in"], line["out"], line["ot"], line["late"]), ("10:05", "20:00", "1:30", "1/4"))
+
+
+from unittest import mock  # noqa: E402
+
+from rapl_payroll_automation.api import console_deductions as cded  # noqa: E402
+
+
+class _Doc(types.SimpleNamespace):
+	def set(self, k, v):
+		setattr(self, k, v)
+
+	def insert(self):
+		self.inserted = True
+		self.name = "HR-ADS-TEST"
+
+	def submit(self):
+		self.submitted = True
+
+
+class ConsoleDeductions(unittest.TestCase):
+	"""+ Deduction from the Attendance Console: guards and the Additional Salary it makes."""
+
+	def setUp(self):
+		self.made = []
+		emp = types.SimpleNamespace(name="41", company="Rinix Automation Pvt Ltd",
+									date_of_joining="2025-01-10", relieving_date=None)
+		emp.get = lambda k, d=None: getattr(emp, k, d)
+		self.emp = emp
+		meta = types.SimpleNamespace(has_field=lambda f: True)
+		patches = [
+			mock.patch.object(cded, "_require_hr", lambda: None),
+			mock.patch.object(cded, "_employee", lambda e: self.emp),
+			mock.patch.object(cded, "get_deduction_components",
+							  lambda: [types.SimpleNamespace(name="Penalty")]),
+			mock.patch.object(cded, "_block_reason", lambda *a: None),
+			mock.patch.object(cded, "_slip", lambda *a: []),
+			mock.patch.object(cded.frappe, "get_meta", lambda dt: meta, create=True),
+			mock.patch.object(cded.frappe, "new_doc", self.new_doc),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def new_doc(self, doctype):
+		d = _Doc(doctype=doctype)
+		self.made.append(d)
+		return d
+
+	def add(self, **kw):
+		args = dict(employee="41", start_date="2026-12-01", end_date="2026-12-31",
+					salary_component="Penalty", amount=500, reason="Late to shift on 12 Dec")
+		args.update(kw)
+		return cded.add_deduction(**args)
+
+	def test_creates_submitted_one_off_additional_salary(self):
+		self.add()
+		d = self.made[0]
+		self.assertEqual((d.doctype, d.employee, d.salary_component, d.amount), ("Additional Salary", "41", "Penalty", 500))
+		self.assertEqual(str(d.payroll_date), "2026-12-01")
+		self.assertEqual((d.overwrite_salary_structure_amount, d.is_recurring), (0, 0))
+		self.assertEqual(d.custom_reason, "Late to shift on 12 Dec")
+		self.assertTrue(d.inserted and d.submitted)
+
+	def test_dated_from_joining_when_joined_mid_month(self):
+		self.emp.date_of_joining = "2026-12-15"
+		self.add()
+		self.assertEqual(str(self.made[0].payroll_date), "2026-12-15")
+
+	def test_refuses_bad_input(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.add(amount=0)
+		with self.assertRaises(frappe.ValidationError):
+			self.add(reason="  no ")
+		with self.assertRaises(frappe.ValidationError):
+			self.add(salary_component="Provident Fund")
+		with self.assertRaises(frappe.ValidationError):
+			self.add(start_date="2026-12-05")   # not a whole month
+		self.assertEqual(self.made, [])
+
+	def test_refuses_when_locked(self):
+		with mock.patch.object(cded, "_block_reason", lambda *a: "41 has already signed for December 2026."):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				self.add()
+		self.assertIn("already signed", str(cm.exception))
+		self.assertEqual(self.made, [])
+
+	def test_refuses_after_relieving(self):
+		self.emp.relieving_date = "2026-11-28"
+		with self.assertRaises(frappe.ValidationError):
+			self.add()
+
+	def test_reports_draft_slip(self):
+		with mock.patch.object(cded, "_slip", lambda *a: [types.SimpleNamespace(name="SS-1", docstatus=0)]):
+			self.assertEqual(self.add()["draft_slip"], "SS-1")
+
+
+from rapl_payroll_automation.api import attendance_console as acon  # noqa: E402
+
+
+class PunchesMakePresent(unittest.TestCase):
+	"""Typing check-in and check-out onto an Absent day makes it Present."""
+
+	def test_both_punches_on_absent(self):
+		self.assertTrue(acon.punches_make_present("Absent", "09:30", "18:30", {"in_time": "09:30", "out_time": "18:30"}, 0))
+		self.assertTrue(acon.punches_make_present("Absent", "09:30", "18:30", {"out_time": "18:30"}, 0))
+
+	def test_not_with_one_punch(self):
+		self.assertFalse(acon.punches_make_present("Absent", "09:30", None, {"in_time": "09:30"}, 0))
+
+	def test_not_when_status_chosen_or_pinned(self):
+		self.assertFalse(acon.punches_make_present("Absent", "09:30", "18:30", {"in_time": "09:30", "status": "Absent"}, 0))
+		self.assertFalse(acon.punches_make_present("Absent", "09:30", "18:30", {"in_time": "09:30"}, 1))
+
+	def test_not_when_punches_untouched_or_not_absent(self):
+		self.assertFalse(acon.punches_make_present("Absent", "09:30", "18:30", {"custom_attendance_type": "Site Visit"}, 0))
+		self.assertFalse(acon.punches_make_present("Half Day", "09:30", "18:30", {"in_time": "09:30"}, 0))
+		self.assertFalse(acon.punches_make_present("On Leave", "09:30", "18:30", {"in_time": "09:30"}, 0))
+
+
+class HolidayOtWithoutPunches(unittest.TestCase):
+	"""A weekly off / holiday marked Present with no punches earns the standard
+	hours from Settings; anything less than that earns nothing."""
+
+	SUN = dt.date(2026, 12, 6)
+	derive = AttendanceRules.derive
+
+	def ot(self, in_time=None, out_time=None, status="Present", hol=True, **s):
+		return ot_engine.compute_day_ot(in_time, out_time, 0, self.SUN, status, SHIFT,
+										settings(**{"holiday_ot_hours_without_punches": 8, **s}),
+										{self.SUN} if hol else set())
+
+	def test_engine(self):
+		self.assertEqual(self.ot(), 8.0)
+		self.assertEqual(self.ot(holiday_ot_hours_without_punches=6.5), 6.5)
+		self.assertEqual(self.ot(hol=False), 0.0)              # a normal day: no OT without punches
+		self.assertEqual(self.ot(status="Half Day"), 0.0)
+		self.assertEqual(self.ot(status="Absent"), 0.0)
+		self.assertEqual(self.ot(in_time="2026-12-06 09:30:00"), 0.0)   # one punch: still missing
+		# With punches the real span still counts, not the standard hours.
+		self.assertEqual(self.ot("2026-12-06 09:30:00", "2026-12-06 13:30:00"), 4.0)
+
+	def test_engine_ineligible_or_unset(self):
+		self.assertEqual(ot_engine.compute_day_ot(None, None, 0, self.SUN, "Present", SHIFT,
+												  settings(holiday_ot_hours_without_punches=8), {self.SUN},
+												  ot_eligible=False), 0.0)
+		self.assertEqual(ot_engine.compute_day_ot(None, None, 0, self.SUN, "Present", SHIFT,
+												  settings(), {self.SUN}), 0.0)   # setting absent
+
+	def test_attendance_field(self):
+		d = self.derive(attendance_date=self.SUN, in_time=None, out_time=None,
+						holiday_dates={self.SUN}, settings=settings(holiday_ot_hours_without_punches=8))
+		self.assertEqual((d["custom_overtime_hours"], d["custom_overtime"]), (8.0, 1))
+		d = self.derive(attendance_date=self.SUN, in_time=None, out_time=None, holiday_dates=set(),
+						settings=settings(holiday_ot_hours_without_punches=8))
+		self.assertEqual(d["custom_overtime_hours"], 0)
+
+	def test_hand_set_ot_wins(self):
+		d = self.derive(attendance_date=self.SUN, in_time=None, out_time=None, holiday_dates={self.SUN},
+						settings=settings(holiday_ot_hours_without_punches=8),
+						overtime_manual=1, current_overtime_hours=5)
+		self.assertEqual(d["custom_overtime_hours"], 5.0)

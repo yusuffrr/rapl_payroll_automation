@@ -109,6 +109,16 @@ def compute_day_ot(
 	# was always False and holiday OT came out as minutes past shift end.
 	attendance_date = getdate(attendance_date)
 
+	# Present on a weekly off / holiday with NO punches at all: a site day
+	# (ATI and the like) that HR marked Present by hand. Working on the day
+	# off is what earns the OT, so it gets the standard hours from Settings
+	# ("Holiday OT hours without punches", default 8). One punch missing is
+	# still a missing punch and earns nothing until it is corrected.
+	if not in_time and not out_time:
+		if status == "Present" and attendance_date in (holiday_dates or ()):
+			return max(flt(settings.get("holiday_ot_hours_without_punches")), 0.0)
+		return 0.0
+
 	if not in_time or not out_time:
 		return 0.0
 

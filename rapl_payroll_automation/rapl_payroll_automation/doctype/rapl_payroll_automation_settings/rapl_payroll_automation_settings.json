@@ -17,6 +17,7 @@
     "ot_minimum_minutes",
     "ot_hours_divisor",
     "unpaid_break_minutes",
+    "holiday_ot_hours_without_punches",
     "column_break_ot",
     "ot_rate_base_fieldname",
     "overtime_salary_component",
@@ -108,6 +109,14 @@
       "label": "Unpaid Break (minutes) deducted from holiday OT",
       "default": "0",
       "description": "Shift is 8.5h but paid as 8h (divisor above), i.e. 30 min unpaid break. Holiday OT uses the raw in-to-out span, which includes that break. Set to 30 to deduct it from holiday/Sunday OT only. 0 = unchanged behaviour."
+    },
+    {
+      "fieldname": "holiday_ot_hours_without_punches",
+      "fieldtype": "Float",
+      "label": "Holiday OT hours without punches",
+      "default": "8",
+      "non_negative": 1,
+      "description": "OT for a weekly off or holiday marked Present with NO check-in and NO check-out (e.g. a site day). With punches, holiday OT is the actual in-to-out time. 0 = no OT for such days."
     },
     {
       "fieldname": "ot_hours_divisor",

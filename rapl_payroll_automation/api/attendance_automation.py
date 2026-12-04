@@ -172,7 +172,9 @@ def derive_attendance_fields(
 		return computed
 
 	def _ot(current_status):
-		if not in_time or not out_time:
+		# Both punches missing is decided by compute_day_ot (standard hours on
+		# a holiday worked without punches); one missing earns nothing.
+		if bool(in_time) != bool(out_time):
 			return 0.0
 		try:
 			return round_half_up(
@@ -225,6 +227,12 @@ def derive_attendance_fields(
 	if not in_time:
 		derived["custom_late_mark_band"] = _pin("band", None)
 		derived["reset_band"] = True
+		# Present on a weekly off / holiday with no punches at all: standard
+		# holiday OT hours (see ot_engine.compute_day_ot).
+		if not out_time and holiday_dates and getdate(attendance_date) in holiday_dates:
+			hours = _pin("ot", _ot(status))
+			derived["custom_overtime_hours"] = hours
+			derived["custom_overtime"] = 1 if flt(hours) > 0 else 0
 		return derived
 
 	# --- Guard 3: Sunday or any holiday -- OT only, no lateness rules ---

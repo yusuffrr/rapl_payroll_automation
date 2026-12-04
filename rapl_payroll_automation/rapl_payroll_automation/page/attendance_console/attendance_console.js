@@ -37,6 +37,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		netver: new Map(),      // employee -> bumps on every edit that changes net pay
 		ack: new Map(),         // employee -> Pay Acknowledgement Register row {status, signed_net_pay, correction}
 		ack_register: null,     // the loaded month's register name, if any
+		ded_components: null,   // Deduction components HR may add by hand (loaded on first use)
 	};
 
 	const month_field = page.add_field({
@@ -491,10 +492,13 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				<span class="ea-dim">${res.month_in_progress ? __("month-to-date, up to {0}", [frappe.datetime.str_to_user(res.through_date || "")]) : __("provisional")} &middot; ${flt(res.payment_days, 2)}/${flt(res.total_working_days, 2)} ${__("days")}</span>
 				<span class="ac-spacer"></span>
 				${res.month_in_progress ? "" : ack_controls(g.employee)}
+				${res.deductions_locked ? "" : `<button class="btn btn-xs btn-default ac-ded-add" data-employee="${esc_attr(g.employee)}"
+					title="${__("Add a one-off deduction (penalty, canteen, damage...) for this month")}">+ ${__("Deduction")}</button>`}
 				<button class="btn btn-xs btn-default ac-pay-print" data-employee="${esc_attr(g.employee)}"
 					title="${__("Print this month's attendance and the full pay breakdown")}">${__("Print")}</button>
 				<span class="ac-pay-toggle">${__("breakdown")} ${open ? "&#9652;" : "&#9662;"}</span>
 			</div>
+			${render_manual_deductions(g.employee, res)}
 			${open ? `
 			<div class="ac-pay-detail">
 				<div class="ac-pay-cols">
@@ -528,6 +532,25 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 					<div class="ea-dim ac-pay-note">${__("Nothing is saved. Overtime, Late Mark and Advance are not yet submitted — this figure moves if attendance changes.")}</div>
 				</div>
 			</div>` : ""}`;
+	}
+
+	function render_manual_deductions(emp, res) {
+		const list = res.manual_deductions || [];
+		if (!list.length) return "";
+		const items = list.map((d) => {
+			const who = `${frappe.utils.escape_html(d.by || "")} ${frappe.utils.escape_html(d.on || "")}`;
+			const cancel = (res.deductions_locked || d.recurring) ? ""
+				: `<a class="ac-ded-cancel" data-employee="${esc_attr(emp)}" data-name="${esc_attr(d.name)}"
+					title="${__("Cancel this deduction")}">&#10005;</a>`;
+			return `<span class="ac-ded-item" title="${who}">
+				<a href="/app/additional-salary/${encodeURIComponent(d.name)}" target="_blank">${frappe.utils.escape_html(d.component)}</a>
+				&minus;${format_currency(d.amount)}
+				${d.reason ? `<span class="ea-dim">(${frappe.utils.escape_html(d.reason)})</span>` : ""}
+				${d.recurring ? `<span class="ea-dim">${__("every month")}</span>` : ""}
+				${cancel}</span>`;
+		}).join("");
+		return `<div class="ac-ded-list"><span class="ac-zone-h">${__("OTHER DEDUCTIONS")}</span>${items}
+			${res.deductions_locked ? `<span class="ea-dim" title="${esc_attr(res.deductions_locked)}">${__("locked")}</span>` : ""}</div>`;
 	}
 
 	// ---------------------------------------------------------------- leave
@@ -1120,6 +1143,118 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 			}),
 			__("Exempt from signing: {0}", [g.employee_name || emp]),
 			__("Save")
+		);
+	});
+
+	// ------------------------------------------------- hand-added deductions
+	//
+	// A penalty / canteen / damage deduction for this month. Saved at once as a
+	// submitted Additional Salary (api/console_deductions.py) with a required
+	// reason, then net pay is recomputed. Locked once the worker has signed for
+	// the month or the salary slip is submitted.
+
+	function recompute_pay(emp) {
+		state.netpay.delete(emp);
+		state.netver.set(emp, (state.netver.get(emp) || 0) + 1);
+		render();
+		const $btn = $body.find(".ac-netpay").filter(function () {
+			return String($(this).attr("data-employee")) === emp;
+		});
+		if ($btn.length) $btn.first().trigger("click");
+	}
+
+	function draft_slip_note(r) {
+		const slip = r && r.message && r.message.draft_slip;
+		if (slip) {
+			frappe.msgprint(__("A draft salary slip ({0}) already exists for this month. Open it and save it again so it includes this change.",
+				[`<a href="/app/salary-slip/${encodeURIComponent(slip)}" target="_blank">${frappe.utils.escape_html(slip)}</a>`]));
+		}
+	}
+
+	function deduction_dialog(emp, g, components) {
+		if (!components.length) {
+			frappe.msgprint(__("There is no Deduction component to use. Create one in Salary Component (Type: Deduction), e.g. Penalty, with its account."));
+			return;
+		}
+		const range = loaded_period();
+		const d = new frappe.ui.Dialog({
+			title: __("Deduction for {0} ({1})", [g.employee_name || emp, month_label(range)]),
+			fields: [
+				{ fieldname: "salary_component", fieldtype: "Select", label: __("Component"), reqd: 1,
+					options: components.map((c) => c.name), default: components[0].name },
+				{ fieldname: "amount", fieldtype: "Currency", label: __("Amount"), reqd: 1, non_negative: 1 },
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason"), reqd: 1,
+					description: __("The worker may ask why. Be specific, e.g. 'Broke the drill bit on 12 Dec'.") },
+			],
+			primary_action_label: __("Deduct"),
+			primary_action(v) {
+				if (flt(v.amount) <= 0) {
+					frappe.msgprint(__("Enter an amount above zero."));
+					return;
+				}
+				d.get_primary_btn().prop("disabled", true);
+				frappe.call({
+					method: "rapl_payroll_automation.api.console_deductions.add_deduction",
+					args: { employee: emp, start_date: range.start, end_date: range.end,
+						salary_component: v.salary_component, amount: v.amount, reason: v.reason },
+					freeze: true,
+					callback(r) {
+						d.hide();
+						frappe.show_alert({ message: __("Deducted {0} ({1})", [format_currency(v.amount), v.salary_component]), indicator: "green" });
+						draft_slip_note(r);
+						recompute_pay(emp);
+					},
+					always() { d.get_primary_btn().prop("disabled", false); },
+				});
+			},
+		});
+		d.show();
+	}
+
+	function month_label(range) {
+		return frappe.datetime.str_to_obj(range.start).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+	}
+
+	$body.on("click", ".ac-ded-add", function (e) {
+		e.stopPropagation();
+		const emp = String($(this).attr("data-employee"));
+		const g = state.data && state.data.groups.find((x) => x.employee === emp);
+		if (!g) {
+			frappe.show_alert({ message: __("Reload the console and try again."), indicator: "orange" });
+			return;
+		}
+		if (state.ded_components) {
+			deduction_dialog(emp, g, state.ded_components);
+			return;
+		}
+		frappe.call({
+			method: "rapl_payroll_automation.api.console_deductions.get_deduction_components",
+			callback(r) {
+				state.ded_components = r.message || [];
+				deduction_dialog(emp, g, state.ded_components);
+			},
+		});
+	});
+
+	$body.on("click", ".ac-ded-cancel", function (e) {
+		e.stopPropagation();
+		e.preventDefault();
+		const emp = String($(this).attr("data-employee"));
+		const name = String($(this).attr("data-name"));
+		const range = loaded_period();
+		const d = ((state.netpay.get(emp) || {}).manual_deductions || []).find((x) => x.name === name) || {};
+		frappe.confirm(
+			__("Cancel the {0} deduction of {1}?", [frappe.utils.escape_html(d.component || name), format_currency(d.amount || 0)]),
+			() => frappe.call({
+				method: "rapl_payroll_automation.api.console_deductions.cancel_deduction",
+				args: { name, start_date: range.start, end_date: range.end },
+				freeze: true,
+				callback(r) {
+					frappe.show_alert({ message: __("Deduction cancelled"), indicator: "orange" });
+					draft_slip_note(r);
+					recompute_pay(emp);
+				},
+			})
 		);
 	});
 

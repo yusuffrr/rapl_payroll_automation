@@ -159,6 +159,7 @@ fixtures = [
 					"Salary Slip-custom_overtime_rate",
 					"Salary Slip-custom_overtime_hours",
 					"Employee Advance-custom_outstanding_balance",
+					"Additional Salary-custom_reason",
 				],
 			]
 		],

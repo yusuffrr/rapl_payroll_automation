@@ -546,6 +546,28 @@ def _recompute(record, settings):
 	)
 
 
+def punches_make_present(status, in_time, out_time, change, status_manual):
+	"""True when HR has just typed punches onto an Absent day.
+
+	The rules never lift Absent on their own (an Absent day with a stray punch
+	stays Absent -- see derive_attendance_fields), so typing both check-in and
+	check-out left the day Absent and unpaid. Entering the punches IS the
+	correction: the day becomes Present, and the late / early-exit rules then
+	decide Half Day as usual.
+
+	Not when HR picked a status in this same edit, and not when the Absent was
+	pinned by hand earlier (custom_status_manual): a deliberate Absent stays.
+	Both punches are required -- one punch alone is still for HR to judge.
+	"""
+	if status != "Absent" or cint(status_manual):
+		return False
+	if not ("in_time" in change or "out_time" in change):
+		return False
+	if change.get("status"):
+		return False   # HR picked a status in this edit: that wins
+	return bool(in_time and out_time)
+
+
 @frappe.whitelist()
 def apply_edits(changes, confirm_processed=0):
 	"""Write edited punches, re-derive everything, report per row.
@@ -728,6 +750,9 @@ def apply_edits(changes, confirm_processed=0):
 						doc.set(field, flt(value) if field.endswith("_hours") else value)
 				if doc.in_time and doc.out_time and get_datetime(doc.out_time) <= get_datetime(doc.in_time):
 					raise frappe.ValidationError("Check-out is not after check-in")
+				if punches_make_present(doc.status, doc.in_time, doc.out_time, change,
+										doc.get("custom_status_manual")):
+					doc.status = "Present"
 				if (doc.status == "Present" and not doc.in_time and not doc.out_time
 						and not doc.get("custom_attendance_type")):
 					raise frappe.ValidationError(
@@ -785,6 +810,10 @@ def apply_edits(changes, confirm_processed=0):
 			if get_datetime(record["out_time"]) <= get_datetime(record["in_time"]):
 				failed.append({"name": name, "error": "Check-out is not after check-in"})
 				continue
+
+		if punches_make_present(record["status"], record["in_time"], record["out_time"], change,
+								record.get("custom_status_manual")):
+			record["status"] = "Present"
 
 		# A Present day with no punches at all needs a reason, or every site
 		# visit reads as a forgotten punch and the missing-punch flag stops
@@ -1662,6 +1691,17 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 		# preview simply reports statutory_applied = False.
 		pass
 
+	# Hand-added deductions (penalty, canteen...): already on the slip as
+	# submitted Additional Salary; listed so the Console can show each one
+	# with its reason and offer to cancel it.
+	try:
+		from rapl_payroll_automation.api.console_deductions import _block_reason, list_manual_deductions
+
+		manual_deductions = list_manual_deductions(employee, start_date, end_date, settings)
+		deductions_locked = _block_reason(employee, getdate(start_date), getdate(end_date))
+	except Exception:
+		manual_deductions, deductions_locked = [], None
+
 	def listing(rows, table):
 		return [
 			{"component": r.salary_component, "amount": flt(r.amount, 2),
@@ -1694,6 +1734,8 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 		"injected": injected,
 		"already_submitted": already_submitted,
 		"statutory_applied": statutory_applied,
+		"manual_deductions": manual_deductions,
+		"deductions_locked": deductions_locked,
 	}
 
 
