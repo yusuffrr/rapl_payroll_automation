@@ -1398,3 +1398,62 @@ class PaymentEntriesPlan(unittest.TestCase):
 		self.assertEqual(list(by["Cash"]["employees"]), ["60"])
 		self.assertEqual(by["Cash"]["account"], "Cash - RAPL")
 		self.assertEqual(len(p["skipped"]), 2)   # 70 already paid, 80 nothing to pay
+
+
+class StatementDayOt(unittest.TestCase):
+	"""The printed statement shows the Console's OT, not the stale stored figure."""
+
+	def test_uses_worked_out_ot(self):
+		from rapl_payroll_automation.api import pay_statement
+		self.assertEqual(pay_statement.day_ot_hours({"overtime_seconds": 0, "overtime_hours": 2.0}), 0)
+		self.assertEqual(pay_statement.day_ot_hours({"overtime_seconds": 1800, "overtime_hours": 2.0}), 0.5)
+		self.assertEqual(pay_statement.day_ot_hours({"overtime_hours": 1.25}), 1.25)
+
+
+from rapl_payroll_automation.api import auto_recalc  # noqa: E402
+
+
+class AutoRecalc(unittest.TestCase):
+	"""Stored attendance kept current: which records, which shift, when to queue."""
+
+	def test_shift_for_latest_active_assignment(self):
+		rows = [ns(shift_type="Regular 10h", end_date=None), ns(shift_type="Regular", end_date=None)]
+		with mock.patch.object(auto_recalc.frappe, "get_all", lambda *a, **k: rows, create=True):
+			self.assertEqual(auto_recalc.shift_for("29", "2026-11-05"), "Regular 10h")
+
+	def test_shift_for_skips_ended_and_falls_back(self):
+		rows = [ns(shift_type="Regular", end_date="2026-10-31")]
+		with mock.patch.object(auto_recalc.frappe, "get_all", lambda *a, **k: rows, create=True):
+			self.assertEqual(auto_recalc.shift_for("29", "2026-11-05", "Default"), "Default")
+
+	def test_records_by_shift_includes_blank_for_reference(self):
+		rows = [ns(name="A", shift="Regular"), ns(name="B", shift=None), ns(name="C", shift="Regular 10h")]
+		with mock.patch.object(auto_recalc.frappe, "get_all", lambda *a, **k: list(rows), create=True), \
+				mock.patch.object(auto_recalc.frappe.db, "get_single_value", lambda *a: "Regular", create=True):
+			self.assertEqual([r.name for r in auto_recalc.records(shifts=["Regular"])], ["A", "B"])
+			self.assertEqual([r.name for r in auto_recalc.records(shifts=["Regular 10h"])], ["C"])
+
+	def test_changed(self):
+		meta = ns(has_field=lambda f: True)
+		before = {"end_time": "20:00:00"}
+		doc = ns(meta=meta, get_doc_before_save=lambda: ns(get=lambda f: before.get(f)))
+		doc.get = lambda f: {"end_time": "19:30:00"}.get(f)
+		self.assertTrue(auto_recalc._changed(doc, ("end_time",)))
+		doc.get = lambda f: {"end_time": "20:00:00"}.get(f)
+		self.assertFalse(auto_recalc._changed(doc, ("end_time",)))
+
+
+class RecalculateInBatches(unittest.TestCase):
+	def test_batches_and_merges(self):
+		calls = []
+
+		def fake_apply(changes, confirm_processed=0):
+			calls.append(len(changes))
+			return {"applied": [c["name"] for c in changes], "failed": []}
+
+		names = [f"ATT-{i}" for i in range(1201)]
+		with mock.patch.object(acon, "_require_hr", lambda *a: None), \
+				mock.patch.object(acon, "apply_edits", fake_apply):
+			out = acon.recalculate(names)
+		self.assertEqual(calls, [500, 500, 201])
+		self.assertEqual(len(out["applied"]), 1201)

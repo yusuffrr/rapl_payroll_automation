@@ -53,10 +53,20 @@ def day_line(row):
 		"in": _hm(att.get("in_time")) if live else "",
 		"out": _hm(att.get("out_time")) if live else "",
 		"hours": hhmm(att.get("working_hours")) if live and att.get("working_hours") else "",
-		"ot": hhmm(att.get("overtime_hours")) if live and flt(att.get("overtime_hours")) else "",
+		"ot": hhmm(day_ot_hours(att)) if live and day_ot_hours(att) else "",
 		"late": (att.get("late_mark_band") or "") if live else "",
 		"note": note,
 	}
+
+
+def day_ot_hours(att):
+	"""The day's OT exactly as the Console shows it and the OT draft pays it:
+	worked out from the punches and the day's shift (or the hand-set value),
+	not the figure stored on the Attendance -- that one is only refreshed by
+	Recalculate, so after a shift change it was still the old shift's OT."""
+	if att.get("overtime_seconds") is not None:
+		return flt(att.get("overtime_seconds")) / 3600
+	return flt(att.get("overtime_hours"))
 
 
 @frappe.whitelist()

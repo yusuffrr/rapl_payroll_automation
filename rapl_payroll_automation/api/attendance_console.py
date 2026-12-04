@@ -1059,7 +1059,16 @@ def recalculate(names, confirm_processed=0):
 	names = _json(names, [])
 	if not isinstance(names, list):
 		frappe.throw("names must be a list")
-	return apply_edits([{"name": n} for n in names if n], confirm_processed=confirm_processed)
+	names = [n for n in names if n]
+	# Select-all can pick a whole month for everyone (well past one Apply's
+	# limit): recalculate in batches and report them as one.
+	out = {"applied": [], "failed": []}
+	for i in range(0, len(names), MAX_ROWS_PER_APPLY):
+		part = apply_edits([{"name": n} for n in names[i:i + MAX_ROWS_PER_APPLY]],
+						   confirm_processed=confirm_processed)
+		out["applied"] += part.get("applied") or []
+		out["failed"] += part.get("failed") or []
+	return out
 
 
 # ---------------------------------------------------------------- create

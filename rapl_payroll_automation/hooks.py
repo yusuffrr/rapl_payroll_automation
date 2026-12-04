@@ -91,6 +91,25 @@ doc_events = {
 	},
 	# Employee > Monthly Gross Salary / Basic / HRA / Salary Structure / CTC are
 	# read-only copies of the assignment in force (api/salary_sync.py).
+	# Stored attendance kept current when a rule's input changes
+	# (api/auto_recalc.py): recalculated in the background, open months only.
+	"Shift Type": {
+		"on_update": "rapl_payroll_automation.api.auto_recalc.on_shift_type_update",
+	},
+	"Shift Assignment": {
+		"on_submit": "rapl_payroll_automation.api.auto_recalc.on_shift_assignment_change",
+		"on_cancel": "rapl_payroll_automation.api.auto_recalc.on_shift_assignment_change",
+		"on_update_after_submit": "rapl_payroll_automation.api.auto_recalc.on_shift_assignment_change",
+	},
+	"RAPL Payroll Automation Settings": {
+		"on_update": "rapl_payroll_automation.api.auto_recalc.on_settings_update",
+	},
+	"Holiday List": {
+		"on_update": "rapl_payroll_automation.api.auto_recalc.on_holiday_list_update",
+	},
+	"Employee": {
+		"on_update": "rapl_payroll_automation.api.auto_recalc.on_employee_update",
+	},
 	"Salary Structure Assignment": {
 		# A structure that reads PF / ESI / PT from the assignment, none ticked:
 		# warn (right for Scheme / Cash, a slip otherwise).

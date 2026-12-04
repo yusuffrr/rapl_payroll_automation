@@ -300,8 +300,13 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		}
 		status("");
 		const bands = state.data.bands || [];
+		const all_names = selectable_names();
+		const all_on = all_names.length && all_names.every((n) => state.selected.has(n));
 		const head = COLS.map(
-			(c) => `<th style="width:${c.w}" class="${c.num ? "ac-num" : ""}"${c.title ? ` title="${c.title()}"` : ""}>${c.label ? c.label() : ""}</th>`
+			(c, i) => i === 0
+				? `<th style="width:${c.w}"><input type="checkbox" class="ac-pick-all" ${all_on ? "checked" : ""}
+					title="${__("Select every day of every employee shown (for Recalculate, Set out time, Status)")}"></th>`
+				: `<th style="width:${c.w}" class="${c.num ? "ac-num" : ""}"${c.title ? ` title="${c.title()}"` : ""}>${c.label ? c.label() : ""}</th>`
 		).join("");
 		const body = state.data.groups.map((g) => render_group(g, bands)).join("");
 		const banner = state.data.month_in_progress
@@ -346,6 +351,13 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 			<tr class="ac-emp-row ${open ? "ac-open" : ""} ${dirty ? "ac-ov" : ""}" data-employee="${esc_attr(emp)}">
 				<td colspan="${COLS.length}" class="ac-emp-cell">
 					<div class="ac-emp-top">
+						${(() => {
+							const mine = selectable_names(g);
+							if (!mine.length) return "";
+							const on = mine.every((n) => state.selected.has(n));
+							return `<input type="checkbox" class="ac-pick-emp" data-employee="${esc_attr(emp)}" ${on ? "checked" : ""}
+								title="${__("Select all {0} days of this employee", [mine.length])}">`;
+						})()}
 						<span class="ac-caret fa fa-chevron-${open ? "down" : "right"}"></span>
 						<div class="ac-emp-id">
 							<div class="ac-emp-name">${frappe.utils.escape_html(g.employee_name || "")} - ${emp}</div>
@@ -1526,6 +1538,34 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 	function find_row(name) {
 		return row_for(name);
 	}
+
+	// Days that can be selected: every attendance record (draft or submitted)
+	// of one employee, or of everyone loaded -- collapsed employees included.
+	function selectable_names(g) {
+		const groups = g ? [g] : ((state.data && state.data.groups) || []);
+		const out = [];
+		groups.forEach((grp) => (grp.rows || []).forEach((row) => {
+			const att = row.attendance;
+			if (att && att.name && att.docstatus !== 2) out.push(att.name);
+		}));
+		return out;
+	}
+
+	function set_selected(names, on) {
+		names.forEach((n) => (on ? state.selected.add(n) : state.selected.delete(n)));
+		render();   // also redraws the bulk bar
+	}
+
+	$body.on("change", ".ac-pick-all", function () {
+		set_selected(selectable_names(), this.checked);
+	});
+
+	$body.on("change", ".ac-pick-emp", function (e) {
+		e.stopPropagation();
+		const emp = String($(this).attr("data-employee"));
+		const g = state.data && state.data.groups.find((x) => x.employee === emp);
+		if (g) set_selected(selectable_names(g), this.checked);
+	});
 
 	$body.on("change", ".ac-pick", function () {
 		const name = $(this).closest("tr").data("name");
