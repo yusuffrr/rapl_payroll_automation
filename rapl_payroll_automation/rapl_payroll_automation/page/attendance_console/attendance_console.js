@@ -491,6 +491,8 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				<span class="ea-dim">${res.month_in_progress ? __("month-to-date, up to {0}", [frappe.datetime.str_to_user(res.through_date || "")]) : __("provisional")} &middot; ${flt(res.payment_days, 2)}/${flt(res.total_working_days, 2)} ${__("days")}</span>
 				<span class="ac-spacer"></span>
 				${res.month_in_progress ? "" : ack_controls(g.employee)}
+				<button class="btn btn-xs btn-default ac-pay-print" data-employee="${esc_attr(g.employee)}"
+					title="${__("Print this month's attendance and the full pay breakdown")}">${__("Print")}</button>
 				<span class="ac-pay-toggle">${__("breakdown")} ${open ? "&#9652;" : "&#9662;"}</span>
 			</div>
 			${open ? `
@@ -1119,6 +1121,125 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 			__("Exempt from signing: {0}", [g.employee_name || emp]),
 			__("Save")
 		);
+	});
+
+	// ------------------------------------------------- printable pay statement
+	// The worker's whole month (every day) + the full Compute net pay
+	// breakdown, for HR's file or to hand over. Nothing is stored.
+
+	function pay_statement_html(d) {
+		const e = frappe.utils.escape_html;
+		const money = (v) => format_currency(v);
+		const p = d.pay || {};
+		const att = d.attendance || {};
+		const day_rows = (d.days || []).map((x) => {
+			const off = ["WO", "H", ""].includes(x.code);
+			const bad = ["A", "HD", "NR"].includes(x.code);
+			return `<tr class="${off ? "off" : ""}">
+				<td>${e(frappe.datetime.str_to_user(x.date))}</td><td>${e(x.day)}</td>
+				<td class="st${bad ? " bad" : ""}">${e(x.code)}</td><td>${e(x.in)}</td><td>${e(x.out)}</td>
+				<td>${e(x.hours)}</td><td>${e(x.ot)}</td><td class="lm">${e(x.late)}</td>
+				<td class="note">${e(x.note)}</td></tr>`;
+		}).join("");
+		const lines = (rows) => (rows || []).map((r) =>
+			`<tr><td>${e(r.component)}</td><td class="amt">${money(r.amount)}</td></tr>`).join("");
+		const bands = (att.bands || []).map((b) =>
+			`<span class="band">${e(b.label)}: <b>${b.count || 0}</b></span>`).join("");
+		const net = p.rounded_total || p.net_pay;
+		return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(d.employee_name || d.employee)} - ${e(d.month_label)}</title>
+<style>
+	@page { size: A4 portrait; margin: 10mm; }
+	body { font-family: Arial, sans-serif; font-size: 11px; color: #111; margin: 0; }
+	h2 { font-size: 15px; margin: 0 0 2px; }
+	.sub { color: #555; margin-bottom: 6px; }
+	table { width: 100%; border-collapse: collapse; }
+	.meta td { padding: 2px 4px; }
+	.days th, .days td { border: 1px solid #999; padding: 1px 4px; text-align: center; }
+	.days th { background: #eee; }
+	.days tr.off td { background: #f4f4f4; color: #666; }
+	.days td.bad { font-weight: bold; }
+	.days td.lm { font-weight: bold; color: #b45309; }
+	.days td.note { text-align: left; }
+	.summary { margin: 6px 0; padding: 5px 8px; border: 1px solid #999; }
+	.summary span { margin-right: 14px; }
+	.band { background: #fbe3c6; padding: 1px 6px; border-radius: 3px; }
+	.pay td { vertical-align: top; padding: 2px 4px; width: 50%; }
+	.lines td { border-bottom: 1px solid #ddd; padding: 2px 4px; }
+	.lines td.amt { text-align: right; }
+	.tot td { font-weight: bold; border-top: 1px solid #333; }
+	.net { margin-top: 6px; border: 2px solid #111; padding: 6px 10px; font-size: 14px; }
+	.net b { font-size: 18px; }
+	.foot { margin-top: 8px; font-size: 9px; color: #555; display: flex; justify-content: space-between; }
+	.warn { margin-top: 6px; color: #b91c1c; font-size: 10px; }
+</style></head><body>
+	<h2>${e(d.company || "")}</h2>
+	<div class="sub">Attendance &amp; Pay Statement &mdash; <b>${e(d.month_label)}</b>${p.month_in_progress ? " (month in progress: figures so far)" : ""}</div>
+	<table class="meta"><tr>
+		<td><b>${e(d.employee)}</b> &middot; ${e(d.employee_name || "")}</td>
+		<td>${e(d.designation || "")}${d.department ? " &middot; " + e(d.department) : ""}</td>
+		<td style="text-align:right">${e(frappe.datetime.str_to_user(d.start_date))} &ndash; ${e(frappe.datetime.str_to_user(d.end_date))}</td>
+	</tr></table>
+	<table class="days" style="margin-top:4px">
+		<tr><th>Date</th><th>Day</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>OT</th><th>Late</th><th>Note</th></tr>
+		${day_rows}
+	</table>
+	<div class="summary">
+		<span>Present: <b>${att.present}</b>${att.half_days ? ` (${att.half_days} HD)` : ""}</span>
+		<span>Absent: <b>${att.absent}</b></span>
+		<span>Late marks: <b>${att.late_marks || 0}</b></span> ${bands}
+		<span style="margin-left:14px">OT: <b>${e(att.ot || "0:00")}</b></span>
+	</div>
+	<table class="pay"><tr>
+		<td><b>Earnings</b><table class="lines">${lines(p.earnings)}
+			<tr class="tot"><td>Gross</td><td class="amt">${money(p.gross_pay)}</td></tr></table></td>
+		<td><b>Deductions</b><table class="lines">${lines(p.deductions)}
+			<tr class="tot"><td>Total deductions</td><td class="amt">${money(p.total_deduction)}</td></tr></table></td>
+	</tr></table>
+	<div class="net">Paid days: <b style="font-size:14px">${flt(p.payment_days)}</b> of ${flt(p.total_working_days)}
+		<span style="float:right">Net pay: <b>${money(net)}</b></span></div>
+	${(p.setup_warnings || []).length ? `<div class="warn">${(p.setup_warnings || []).map(e).join("<br>")}</div>` : ""}
+	<div class="foot">
+		<span>P present · A absent · HD half day · L leave · WO weekly off · H holiday · NR no record · Late = late-mark band</span>
+		<span>Printed ${e(frappe.datetime.now_datetime())} by ${e(frappe.session.user_fullname || frappe.session.user)}</span>
+	</div>
+	<script>window.onload = function () { window.print(); };<\/script>
+</body></html>`;
+	}
+
+	$body.on("click", ".ac-pay-print", function (e) {
+		e.stopPropagation();
+		const emp = String($(this).attr("data-employee"));
+		const g = state.data && state.data.groups.find((x) => x.employee === emp);
+		if (!g) return;
+		if (state.pending.size) {
+			frappe.msgprint(__("Save or discard your attendance changes first: the print shows saved attendance."));
+			return;
+		}
+		const win = window.open("", "_blank");   // now, while the click still counts (pop-up blockers)
+		const range = loaded_period();
+		frappe.call({
+			method: "rapl_payroll_automation.api.pay_statement.get_pay_statement",
+			args: {
+				employee: emp, start_date: range.start, end_date: range.end,
+				overtime: ov(emp, "amount", g.entry.ot_amount) || 0,
+				late_mark: ov(emp, "late_amount", g.entry.late_amount) || 0,
+				advance: advance_total(g),
+			},
+			freeze: true,
+			freeze_message: __("Preparing the statement..."),
+			callback(r) {
+				if (!r.message) { if (win) win.close(); return; }
+				const html = pay_statement_html(r.message);
+				if (win) {
+					win.document.open();
+					win.document.write(html);
+					win.document.close();
+				} else {
+					frappe.msgprint(__("Allow pop-ups for this site to print."));
+				}
+			},
+			error() { if (win) win.close(); },
+		});
 	});
 
 	$body.on("click", ".ac-pay-toggle", function (e) {

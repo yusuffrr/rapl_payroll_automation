@@ -1033,3 +1033,30 @@ class PayAcknowledgementBandColumns(unittest.TestCase):
 
 	def test_no_bands(self):
 		self.assertEqual(pack.band_columns([], {}), [0, 0, 0, 0, 0])
+
+
+from rapl_payroll_automation.api import pay_statement as pst  # noqa: E402
+
+
+class PayStatementDays(unittest.TestCase):
+	def row(self, **kw):
+		r = {"date": "2026-11-02", "day_label": "Mon", "in_service": True, "is_holiday": False,
+			 "is_weekly_off": False, "is_future": False, "attendance": None}
+		r.update(kw)
+		return r
+
+	def test_codes(self):
+		att = {"docstatus": 1, "status": "Half Day", "in_time": "2026-11-02 10:40:00", "out_time": None,
+			   "working_hours": 4.25, "overtime_hours": 0, "late_mark_band": None}
+		self.assertEqual(pst.day_line(self.row(attendance=att))["code"], "HD")
+		self.assertEqual(pst.day_line(self.row(attendance=att))["hours"], "4:15")
+		self.assertEqual(pst.day_line(self.row(is_holiday=True, is_weekly_off=True))["code"], "WO")
+		self.assertEqual(pst.day_line(self.row())["code"], "NR")
+		self.assertEqual(pst.day_line(self.row(in_service=False))["note"], "Not in service")
+
+	def test_ot_and_late(self):
+		att = {"docstatus": 1, "status": "Present", "in_time": "2026-11-02 10:05:00",
+			   "out_time": "2026-11-02 20:00:00", "working_hours": 9.9, "overtime_hours": 1.5,
+			   "late_mark_band": "1/4"}
+		line = pst.day_line(self.row(attendance=att))
+		self.assertEqual((line["in"], line["out"], line["ot"], line["late"]), ("10:05", "20:00", "1:30", "1/4"))
