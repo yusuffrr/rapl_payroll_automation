@@ -37,7 +37,7 @@ from rapl_payroll_automation.api.attendance_data import (
 	get_band_definitions,
 	summarise,
 )
-from rapl_payroll_automation.api.ot_engine import is_ot_eligible
+from rapl_payroll_automation.api.ot_engine import is_ot_eligible, ot_minimum_minutes, resolve_shift
 from rapl_payroll_automation.api.payroll_math import (
 	expected_payment_days,
 	late_deduction,
@@ -332,6 +332,8 @@ def get_console_data(start_date=None, end_date=None, employees=None, only_flagge
 			"relieving_date": str(emp.relieving_date) if emp.relieving_date else None,
 			"can_create": emp.status == "Active",
 			"ot_eligible": pre["ot_eligible"].get(emp.name, False),
+			"flexible_hours": bool(data["employee"].get("flexible_hours")),
+			"ot_rule": _ot_rule(emp, pre, settings),
 			# Base of the Salary Structure Assignment in force for this month
 			# (what the slip pays from); shown next to the name.
 			"monthly_gross": flt(pre["monthly"].get(emp.name), 2),
@@ -357,6 +359,71 @@ def get_console_data(start_date=None, end_date=None, employees=None, only_flagge
 	}
 
 
+def _shifts_in_force(names, start_date, end_date):
+	"""{employee: Shift Type} from the latest active Shift Assignment that
+	overlaps the period (one query). Employees without one are left out and
+	use the reference shift from Settings."""
+	out = {}
+	for a in frappe.get_all(
+		"Shift Assignment",
+		filters={"employee": ["in", names], "docstatus": 1, "status": "Active",
+				 "start_date": ["<=", end_date]},
+		fields=["employee", "shift_type", "start_date", "end_date"],
+		order_by="start_date asc",
+	):
+		if a.end_date and getdate(a.end_date) < getdate(start_date):
+			continue
+		out[a.employee] = a.shift_type
+	return out
+
+
+def ot_rule_label(divisor, default_divisor, shift_end, ot_after, default_end, default_after, ot_eligible):
+	"""What the Console shows under the name when someone's OT differs from
+	the default: e.g. 'OT after 20:10 · ÷10'. Empty when nothing differs.
+	Times are 'HH:MM' strings."""
+	parts = []
+	if ot_eligible and shift_end and (shift_end, ot_after) != (default_end, default_after):
+		parts.append(f"OT after {ot_after}")
+	if flt(divisor) and flt(divisor) != flt(default_divisor):
+		parts.append(f"\u00f7{flt(divisor):g}")
+	return " \u00b7 ".join(parts)
+
+
+def _clock(minutes):
+	"""Minutes after midnight as 'HH:MM' (wraps past midnight)."""
+	minutes = int(minutes) % (24 * 60)
+	return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _minutes_of(value):
+	"""A Time field value (timedelta from the DB, or 'H:MM[:SS]') in minutes."""
+	if hasattr(value, "total_seconds"):
+		return int(value.total_seconds() // 60)
+	h, m = str(value).split(":")[:2]
+	return int(h) * 60 + int(m)
+
+
+def _ot_rule(emp, pre, settings):
+	"""ot_rule_label() for one employee, from the prefetched shift and divisor."""
+	def end_and_after(shift_name):
+		try:
+			shift = resolve_shift(shift_name, settings)
+		except Exception:
+			return None, None
+		if not shift or shift.end_time is None:
+			return None, None
+		end = _minutes_of(shift.end_time)
+		return _clock(end), _clock(end + ot_minimum_minutes(shift, settings))
+
+	default_end, default_after = end_and_after(None)
+	shift_end, ot_after = end_and_after(pre.get("shift", {}).get(emp.name))
+	return ot_rule_label(
+		pre.get("divisor", {}).get(emp.name), settings.ot_hours_divisor,
+		shift_end, ot_after, default_end, default_after,
+		pre.get("ot_eligible", {}).get(emp.name, False),
+	)
+
+
 def _prefetch(names, start_date, end_date, cutoff, settings):
 	"""Everything get_console_data needs per employee, in a handful of queries."""
 	out = {"monthly": {}, "ot_eligible": {}, "processed": set(), "advances": {}, "divisor": {}}
@@ -370,6 +437,7 @@ def _prefetch(names, start_date, end_date, cutoff, settings):
 	for e in frappe.get_all("Employee", filters={"name": ["in", names]}, fields=fields):
 		out["ot_eligible"][e.name] = bool(e.custom_ot)
 		out["divisor"][e.name] = employee_ot_divisor(settings=settings, value=e.get(OT_DIVISOR_FIELD) or 0)
+	out["shift"] = _shifts_in_force(names, start_date, end_date)
 
 	components = [c for c in (settings.overtime_salary_component,
 							  settings.late_mark_salary_component) if c]

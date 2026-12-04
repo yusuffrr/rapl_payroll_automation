@@ -285,7 +285,7 @@ def _compute_employee_overtime(emp, start_date, end_date, settings, errors):
 	hourly_rate = rates["hourly"]
 
 	# get_attendance_for_employee() already filters docstatus=1 AND
-	# status='Present', so every row here is a Present day.
+	# status Present / Half Day (plus any day with OT pinned by hand).
 	total_ot_hours = 0.0
 	for day in get_attendance_for_employee(emp, start_date, end_date):
 		if cint(day.get("custom_overtime_manual")):
@@ -299,7 +299,7 @@ def _compute_employee_overtime(emp, start_date, end_date, settings, errors):
 				out_time=day.out_time,
 				working_hours=day.working_hours,
 				attendance_date=day.attendance_date,
-				status="Present",  # pinned non-Present days are overridden above
+				status=day.status,  # Present or Half Day (pinned days are handled above)
 				shift=resolve_shift(day.shift, settings),
 				settings=settings,
 				holiday_dates=all_holidays,

@@ -355,6 +355,8 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 								${s.amber_flags ? `<span class="ea-late">&#9873; ${s.amber_flags}</span>` : ""}
 								${g.employee_status && g.employee_status !== "Active"
 									? `<span class="ea-dim">${__("left")} ${g.relieving_date ? frappe.datetime.str_to_user(g.relieving_date) : ""}</span>` : ""}
+								${g.ot_rule ? `<span class="ea-dim" title="${__("Differs from the default: OT starts after this time (Shift Type > OT starts after) and the OT rate divides the day's pay by this many hours (Employee > OT Hours Divisor)")}">${frappe.utils.escape_html(g.ot_rule)}</span>` : ""}
+								${g.flexible_hours ? `<span class="ea-dim" title="${__("Employee > Flexible hours: no automatic late mark, half day or early exit")}">${__("flexible hours")}</span>` : ""}
 								${g.ot_eligible ? "" : `<span class="ea-dim" title="${__("Employee.custom_ot is off - automatic OT is not calculated, but you can still enter it by hand")}">${__("manual OT")}</span>`}
 								${processed.length ? `<span class="ea-late">${processed.join(" &middot; ")}</span>` : ""}
 							</div>

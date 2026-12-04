@@ -9,3 +9,5 @@ rapl_payroll_automation.patches.v0_6.salary_structure_and_ctc_on_employee
 rapl_payroll_automation.patches.v0_7.require_pay_acknowledgement
 rapl_payroll_automation.patches.v0_8.additional_salary_reason
 rapl_payroll_automation.patches.v0_9.holiday_ot_without_punches
+rapl_payroll_automation.patches.v0_10.shift_ot_minimum
+rapl_payroll_automation.patches.v0_10.flexible_hours

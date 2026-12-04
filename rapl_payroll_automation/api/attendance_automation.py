@@ -73,6 +73,7 @@ from rapl_payroll_automation.api.payroll_math import round_half_up
 from rapl_payroll_automation.api.ot_engine import (
 	NightShiftNotSupported,
 	compute_day_ot,
+	is_flexible_hours,
 	is_ot_eligible,
 	resolve_shift,
 )
@@ -88,7 +89,7 @@ NON_ATTENDING_STATUSES = ("Absent", "On Leave", "Work From Home")
 
 def derive_attendance_fields(
 	employee, attendance_date, in_time, out_time, working_hours, status,
-	leave_type, shift, settings, holiday_dates=None, ot_eligible=None,
+	leave_type, shift, settings, holiday_dates=None, ot_eligible=None, flexible_hours=None,
 	leave_application=None, half_day_status=None,
 	overtime_manual=0, late_mark_manual=0, current_overtime_hours=None,
 	current_late_mark_band=None, status_manual=0,
@@ -245,6 +246,22 @@ def derive_attendance_fields(
 		return derived
 
 	derived["rules_applied"] = True
+
+	# --- Flexible hours (Employee tick): no fixed schedule, so no late mark
+	# and no automatic Half Day / early exit. The status is whatever is
+	# marked; a Half Day chosen by hand still costs half a day. OT is still
+	# computed when the employee's OT tick is on (normally off for them).
+	if flexible_hours is None:
+		flexible_hours = is_flexible_hours(employee)
+	if flexible_hours:
+		derived["custom_late_mark_band"] = _pin("band", None)
+		derived["early_exit"] = 0
+		if status == "Half Day":
+			derived["half_day_status"] = half_day_status or "Absent"
+		hours = _pin("ot", _ot(status))
+		derived["custom_overtime_hours"] = hours
+		derived["custom_overtime"] = 1 if flt(hours) > 0 else 0
+		return derived
 
 	band_label, past_all_bands = match_late_band(in_time, settings)
 	is_half_day = past_all_bands

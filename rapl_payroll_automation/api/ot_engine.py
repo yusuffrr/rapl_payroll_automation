@@ -85,6 +85,37 @@ def is_ot_eligible(employee):
 	return bool(frappe.db.get_value("Employee", employee, "custom_ot"))
 
 
+#: Attendance statuses that can earn overtime (Half Day: past shift end only).
+OT_STATUSES = ("Present", "Half Day")
+
+FLEXIBLE_FIELD = "custom_flexible_hours"
+
+
+def is_flexible_hours(employee):
+	"""Employee > Flexible hours: no fixed schedule (e.g. a driver called out
+	whenever a car is needed). The late-mark and automatic half-day rules skip
+	such an employee; their punches are still recorded. Safe before patch v0_10
+	has added the field."""
+	try:
+		if not frappe.get_meta("Employee").has_field(FLEXIBLE_FIELD):
+			return False
+	except Exception:
+		return False
+	return bool(frappe.db.get_value("Employee", employee, FLEXIBLE_FIELD))
+
+
+def ot_minimum_minutes(shift, settings):
+	"""Minutes past the shift's end before any OT counts on a working day.
+
+	Shift Type > "OT starts after (minutes)" (custom_ot_minimum_minutes) when
+	it is above 0 -- e.g. 10 for a 09:30-20:00 shift -- else RAPL Payroll
+	Automation Settings > OT minimum minutes (45). Once past it, OT is still
+	counted from the shift's end.
+	"""
+	own = flt(getattr(shift, "custom_ot_minimum_minutes", None) or 0)
+	return own if own > 0 else flt(settings.ot_minimum_minutes)
+
+
 def compute_day_ot(
 	in_time, out_time, working_hours, attendance_date, status, shift, settings,
 	holiday_dates, ot_eligible=True,
@@ -122,9 +153,13 @@ def compute_day_ot(
 	if not in_time or not out_time:
 		return 0.0
 
-	# Half Day / Absent / On Leave earn no OT -- mirrors the status='Present'
-	# filter that get_attendance_for_employee() applies on the Processing side.
-	if status and status != "Present":
+	# Absent / On Leave / WFH earn no OT. A Half Day DOES earn OT for time
+	# worked past the shift's end (in late at 10:20, out at 20:00: a Half Day
+	# AND the OT after 18:00) -- RAPL's rule from Dec 2026. On a holiday the
+	# rules never make a Half Day (no late mark, no half day: pure OT), so one
+	# there was set by hand and still gets the whole span, like Present.
+	# Mirrors the Present / Half Day filter in get_attendance_for_employee().
+	if status and status not in OT_STATUSES:
 		return 0.0
 
 	if not shift:
@@ -165,7 +200,7 @@ def compute_day_ot(
 
 	# Minimum overrun judged on the same whole minutes: out at 18:45:40 shows
 	# 18:45, which is NOT more than 45 minutes past 18:00.
-	if minutes_over <= flt(settings.ot_minimum_minutes):
+	if minutes_over <= ot_minimum_minutes(shift, settings):
 		return 0.0
 
 	return max(minutes_over, 0) / 60

@@ -114,10 +114,19 @@ class OvertimeEngine(unittest.TestCase):
 		)
 		self.assertEqual(at_limit, 0.0)
 
-	def test_half_day_and_ineligible_earn_nothing(self):
-		args = ("2026-10-05 09:30:00", "2026-10-05 21:00:00", 0, dt.date(2026, 10, 5))
-		self.assertEqual(ot_engine.compute_day_ot(*args, "Half Day", SHIFT, settings(), set()), 0.0)
+	def test_half_day_earns_ot_past_shift_end_ineligible_nothing(self):
+		# RAPL rule from Dec 2026: in late (Half Day) but stays past shift end -> OT too.
+		args = ("2026-10-05 10:20:00", "2026-10-05 21:00:00", 0, dt.date(2026, 10, 5))
+		self.assertEqual(ot_engine.compute_day_ot(*args, "Half Day", SHIFT, settings(), set()), 3.0)
+		self.assertEqual(ot_engine.compute_day_ot(*args, "Absent", SHIFT, settings(), set()), 0.0)
 		self.assertEqual(ot_engine.compute_day_ot(*args, "Present", SHIFT, settings(), set(), ot_eligible=False), 0.0)
+		# A holiday is pure OT whatever is marked: the whole span (10:20-21:00).
+		self.assertAlmostEqual(ot_engine.compute_day_ot(*args, "Half Day", SHIFT, settings(), {dt.date(2026, 10, 5)}), 10 + 40 / 60)
+
+	def test_late_half_day_rule_keeps_ot(self):
+		d = AttendanceRules.derive(self, in_time=dt.datetime(2026, 10, 5, 10, 20),
+								   out_time=dt.datetime(2026, 10, 5, 20, 0))
+		self.assertEqual((d["status"], d["custom_overtime_hours"]), ("Half Day", 2.0))
 
 
 class AttendanceRules(unittest.TestCase):
@@ -126,7 +135,7 @@ class AttendanceRules(unittest.TestCase):
 			employee="E1", attendance_date=dt.date(2026, 10, 5),
 			in_time=dt.datetime(2026, 10, 5, 9, 30), out_time=dt.datetime(2026, 10, 5, 18, 0),
 			working_hours=0, status="Present", leave_type=None, shift="Regular",
-			settings=settings(), holiday_dates=set(), ot_eligible=True,
+			settings=settings(), holiday_dates=set(), ot_eligible=True, flexible_hours=False,
 		)
 		base.update(kw)
 		orig = ot_engine.resolve_shift
@@ -1221,3 +1230,72 @@ class HolidayOtWithoutPunches(unittest.TestCase):
 						settings=settings(holiday_ot_hours_without_punches=8),
 						overtime_manual=1, current_overtime_hours=5)
 		self.assertEqual(d["custom_overtime_hours"], 5.0)
+
+
+class ShiftOtMinimum(unittest.TestCase):
+	"""A shift can set its own 'OT starts after' minutes (09:30-20:00, 10 min)."""
+
+	LONG = ns(name="Long", start_time=dt.timedelta(hours=9, minutes=30), end_time=dt.timedelta(hours=20),
+			  custom_ot_minimum_minutes=10)
+
+	def ot(self, out, shift):
+		return ot_engine.compute_day_ot("2026-12-07 09:30:00", out, 0, dt.date(2026, 12, 7), "Present",
+										shift, settings(), set())
+
+	def test_shift_minimum(self):
+		self.assertEqual(self.ot("2026-12-07 20:10:00", self.LONG), 0.0)                 # not past 10 min
+		self.assertAlmostEqual(self.ot("2026-12-07 20:12:00", self.LONG), 12 / 60)       # counted from 20:00
+		self.assertAlmostEqual(self.ot("2026-12-07 21:00:00", self.LONG), 1.0)
+
+	def test_blank_uses_settings(self):
+		blank = ns(name="L0", start_time=self.LONG.start_time, end_time=self.LONG.end_time, custom_ot_minimum_minutes=0)
+		self.assertEqual(self.ot("2026-12-07 20:30:00", blank), 0.0)                    # 45 from Settings
+		self.assertEqual(self.ot("2026-12-07 20:30:00", SHIFT), self.ot("2026-12-07 20:30:00", SHIFT))
+		self.assertEqual(ot_engine.ot_minimum_minutes(SHIFT, settings()), 45)          # no field at all
+
+
+class FlexibleHours(unittest.TestCase):
+	"""Employee > Flexible hours: no late mark, no automatic half day / early exit."""
+
+	derive = AttendanceRules.derive
+
+	def test_late_arrival_is_not_banded_or_halved(self):
+		d = self.derive(in_time=dt.datetime(2026, 10, 5, 11, 0), flexible_hours=True)
+		self.assertEqual((d["status"], d["custom_late_mark_band"], d["early_exit"]), ("Present", None, 0))
+		normal = self.derive(in_time=dt.datetime(2026, 10, 5, 11, 0), flexible_hours=False)
+		self.assertEqual(normal["status"], "Half Day")          # the same punch for anyone else
+
+	def test_early_exit_is_not_halved(self):
+		d = self.derive(out_time=dt.datetime(2026, 10, 5, 15, 0), flexible_hours=True)
+		self.assertEqual((d["status"], d["early_exit"]), ("Present", 0))
+
+	def test_manual_half_day_still_costs(self):
+		d = self.derive(status="Half Day", status_manual=1, flexible_hours=True)
+		self.assertEqual((d["status"], d["half_day_status"]), ("Half Day", "Absent"))
+
+	def test_ot_follows_ot_tick(self):
+		late_out = dict(out_time=dt.datetime(2026, 10, 5, 20, 0), flexible_hours=True)
+		self.assertEqual(self.derive(ot_eligible=False, **late_out)["custom_overtime_hours"], 0.0)
+		self.assertEqual(self.derive(ot_eligible=True, **late_out)["custom_overtime_hours"], 2.0)
+
+
+class ConsoleOtRule(unittest.TestCase):
+	"""The 'OT after 20:10 · ÷10' line under a name: only what differs from the default."""
+
+	def label(self, divisor=8, end="18:00", after="18:45", ot=True):
+		return acon.ot_rule_label(divisor, 8, end, after, "18:00", "18:45", ot)
+
+	def test_default_shows_nothing(self):
+		self.assertEqual(self.label(), "")
+
+	def test_long_shift_employee(self):
+		self.assertEqual(self.label(divisor=10, end="20:00", after="20:10"), "OT after 20:10 · ÷10")
+
+	def test_driver_manual_ot_shows_only_divisor(self):
+		self.assertEqual(self.label(divisor=10, ot=False), "÷10")
+
+	def test_time_helpers(self):
+		self.assertEqual(acon._minutes_of(dt.timedelta(hours=20)), 1200)
+		self.assertEqual(acon._minutes_of("9:30:00"), 570)
+		self.assertEqual(acon._clock(1200 + 10), "20:10")
+		self.assertEqual(acon._clock(23 * 60 + 50 + 20), "00:10")

@@ -34,6 +34,7 @@ from rapl_payroll_automation.api.attendance_automation import (
 from rapl_payroll_automation.api.ot_engine import (
 	NightShiftNotSupported,
 	compute_day_ot,
+	is_flexible_hours,
 	is_ot_eligible,
 	resolve_shift,
 )
@@ -159,6 +160,7 @@ def build_month_rows(employee, start_date, end_date, settings=None):
 
 	# Employee.custom_ot -- looked up once for the whole period, not per day.
 	ot_eligible = is_ot_eligible(employee)
+	emp["flexible_hours"] = is_flexible_hours(employee)
 
 	by_date = _fetch_attendance(employee, start_date, end_date)
 
@@ -327,7 +329,7 @@ def _add_record_flags(row, record, day, is_holiday, holiday_dates, settings, emp
 	expected_half_day = False
 	# Not on days the rules never band (Absent / On Leave / WFH), or the drift
 	# flag would claim a band Recalculate can never produce.
-	if (not genuine_leave and not is_holiday and record.in_time
+	if (not genuine_leave and not is_holiday and record.in_time and not emp.get("flexible_hours")
 			and record.status not in ("Absent", "On Leave", "Work From Home")):
 		expected_band, past_all_bands = match_late_band(record.in_time, settings)
 		expected_half_day = past_all_bands or is_early_exit(record.out_time, day, settings)
