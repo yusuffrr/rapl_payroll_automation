@@ -39,9 +39,11 @@
 #
 # Corrected values, replicated in Python (must match RAPL_Component_
 # Reconciliation.md's locked formulas exactly):
-#   PF:  1800 if (B+CON)>15000 else (B+CON)*0.12         -- condition: custom_pf==1
-#   PT:  5-band gender/month logic on (B+HRA+CON+OT)      -- condition: custom_pt==1
-#   ESI: (B+HRA+CON+OT)*0.0075                            -- condition: custom_esi==1
+#   PF:  1800 if (B+CON)>15000 else (B+CON)*0.12         -- tick: PF
+#   PT:  5-band gender/month logic on (B+HRA+CON+OT)      -- tick: PT
+#   ESI: (B+HRA+CON+OT)*0.0075                            -- tick: ESI
+# Ticks: the slip's Salary Structure Assignment (custom_*_applicable) when
+# its structure reads them there, else Employee custom_pf / _pt / _esi.
 # where CON = custom_conveyance_for_deductions, OT = custom_overtime_for_pt,
 # B/HRA = this slip's own Basic/HRA earning row amounts. Component NAMES
 # ("PF"/"Professional Tax"/"ESI") are NOT hardcoded -- read from
@@ -106,24 +108,36 @@ def correct_statutory_deductions(doc, method):
 	overtime = _row_or(doc, settings.get("overtime_salary_component"), doc.custom_overtime_for_pt)
 	conveyance = _row_or(doc, "Conveyance", doc.custom_conveyance_for_deductions)
 
-	emp = frappe.db.get_value(
-		"Employee", doc.employee, ["gender", "custom_pf", "custom_pt", "custom_esi"], as_dict=True
-	)
+	emp = frappe.db.get_value("Employee", doc.employee, ["gender"], as_dict=True)
 	if not emp:
 		return
 
+	# PF / ESI / PT ticks: from the slip's Salary Structure Assignment when its
+	# structure reads them there (Dec 2026 onwards), else from the Employee
+	# (November and earlier) -- see api/statutory_ticks.py.
+	from rapl_payroll_automation.api.statutory_ticks import slip_ticks
+
+	assignment = getattr(doc, "_salary_structure_assignment", None)
+	if assignment is None and hasattr(doc, "set_salary_structure_assignment"):
+		try:
+			doc.set_salary_structure_assignment()
+			assignment = getattr(doc, "_salary_structure_assignment", None)
+		except Exception:
+			assignment = None
+	ticks = slip_ticks(doc.employee, getattr(doc, "salary_structure", None), assignment)
+
 	changed = False
 
-	if emp.custom_pf:
+	if ticks["pf"]:
 		pf_base = basic + conveyance
 		pf_amount = 1800 if pf_base > 15000 else pf_base * 0.12
 		changed = _set_deduction_amount(doc, settings.pf_salary_component, pf_amount) or changed
 
-	if emp.custom_pt:
+	if ticks["pt"]:
 		pt_amount = _compute_pt(emp.gender, basic, hra, conveyance, overtime, doc.start_date)
 		changed = _set_deduction_amount(doc, settings.pt_salary_component, pt_amount) or changed
 
-	if emp.custom_esi:
+	if ticks["esi"]:
 		# ESIC rule: 0.75% of wages, rounded UP to the next whole rupee
 		# (113.06 -> 114), not to the nearest rupee.
 		esi_amount = esi_employee_contribution(basic + hra + conveyance + overtime)

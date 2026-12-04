@@ -129,6 +129,14 @@ def _pick_active(records):
 	return records[0], True
 
 
+def _day_shift(record, settings):
+	"""The day's Shift Type document (for its own early-exit cutoff), or None."""
+	try:
+		return resolve_shift(record.shift, settings)
+	except Exception:
+		return None
+
+
 def _employee_context(employee):
 	emp = frappe.db.get_value(
 		"Employee",
@@ -332,7 +340,7 @@ def _add_record_flags(row, record, day, is_holiday, holiday_dates, settings, emp
 	if (not genuine_leave and not is_holiday and record.in_time and not emp.get("flexible_hours")
 			and record.status not in ("Absent", "On Leave", "Work From Home")):
 		expected_band, past_all_bands = match_late_band(record.in_time, settings)
-		expected_half_day = past_all_bands or is_early_exit(record.out_time, day, settings)
+		expected_half_day = past_all_bands or is_early_exit(record.out_time, day, settings, _day_shift(record, settings))
 
 	expected_ot = None
 	expected_ot_exact = None
@@ -377,7 +385,7 @@ def _add_record_flags(row, record, day, is_holiday, holiday_dates, settings, emp
 	else:
 		att["overtime_seconds"] = round_half_up(max(flt(expected_ot_exact), 0) * 3600)
 	att["expected_early_exit"] = (
-		1 if (not is_holiday and is_early_exit(record.out_time, day, settings)) else 0
+		1 if (not is_holiday and is_early_exit(record.out_time, day, settings, _day_shift(record, settings))) else 0
 	)
 
 	if (not record.custom_overtime_manual) and expected_ot is not None \

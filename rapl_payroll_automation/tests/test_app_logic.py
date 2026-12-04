@@ -1299,3 +1299,102 @@ class ConsoleOtRule(unittest.TestCase):
 		self.assertEqual(acon._minutes_of("9:30:00"), 570)
 		self.assertEqual(acon._clock(1200 + 10), "20:10")
 		self.assertEqual(acon._clock(23 * 60 + 50 + 20), "00:10")
+
+
+from rapl_payroll_automation.api import statutory_ticks as stt  # noqa: E402
+from rapl_payroll_automation.api import payroll_payments as ppay  # noqa: E402
+
+
+class AssignmentTicks(unittest.TestCase):
+	"""PF / ESI / PT from the Salary Structure Assignment when the structure reads them there."""
+
+	CONDITIONS = {
+		"RAPL 50-50": ["custom_pf_applicable", "custom_esi_applicable", "custom_pt_applicable", None],
+		"Old 50-50": ["custom_pf == 1", "custom_esi == 1", "custom_pt == 1"],
+	}
+
+	def setUp(self):
+		frappe.local.__dict__.pop("rapl_structure_reads", None)
+		emp = {"custom_pf": 0, "custom_esi": 0, "custom_pt": 1}
+		patches = [
+			mock.patch.object(stt.frappe, "get_all", lambda dt, filters=None, pluck=None, **k:
+							  self.CONDITIONS.get(filters["parent"], []), create=True),
+			mock.patch.object(stt.frappe.db, "get_value", lambda *a, **k: dict(emp), create=True),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def test_new_structure_reads_assignment(self):
+		ssa = {"custom_pf_applicable": 1, "custom_esi_applicable": 1, "custom_pt_applicable": 0}
+		self.assertEqual(stt.slip_ticks("29", "RAPL 50-50", ssa), {"pf": True, "esi": True, "pt": False})
+		self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
+
+	def test_old_structure_reads_employee(self):
+		ssa = {"custom_pf_applicable": 1, "custom_esi_applicable": 1, "custom_pt_applicable": 0}
+		self.assertEqual(stt.slip_ticks("29", "Old 50-50", ssa), {"pf": False, "esi": False, "pt": True})
+		self.assertFalse(stt.reads_all_ticks("Old 50-50"))
+
+	def test_no_assignment_falls_back(self):
+		self.assertEqual(stt.slip_ticks("29", "RAPL 50-50", None), {"pf": False, "esi": False, "pt": True})
+
+
+class EarlyExitPerShift(unittest.TestCase):
+	def test_shift_cutoff_wins(self):
+		s = settings()
+		long = ns(custom_early_exit_before="18:30:00")
+		day = dt.date(2026, 12, 7)
+		self.assertTrue(attendance_automation.is_early_exit("2026-12-07 18:00:00", day, s, long))
+		self.assertFalse(attendance_automation.is_early_exit("2026-12-07 18:00:00", day, s, None))   # 17:00 default
+		self.assertFalse(attendance_automation.is_early_exit("2026-12-07 18:45:00", day, s, long))
+
+	def test_blank_shift_uses_settings(self):
+		s = settings()
+		blank = ns(custom_early_exit_before=None)
+		self.assertTrue(attendance_automation.is_early_exit("2026-12-07 16:30:00", dt.date(2026, 12, 7), s, blank))
+
+
+class PaymentEntriesPlan(unittest.TestCase):
+	"""Bank vs Cash by Salary Mode; already-paid and nothing-to-pay left out."""
+
+	def setUp(self):
+		rows = [
+			ns(name="SS-1", employee="01", salary_structure="S", salary_component="Basic", amount=20000, parentfield="earnings"),
+			ns(name="SS-1", employee="01", salary_structure="S", salary_component="PF", amount=1800, parentfield="deductions"),
+			ns(name="SS-2", employee="60", salary_structure="S", salary_component="Basic", amount=23000, parentfield="earnings"),
+			ns(name="SS-3", employee="70", salary_structure="S", salary_component="Basic", amount=15000, parentfield="earnings"),
+			ns(name="SS-4", employee="80", salary_structure="S", salary_component="Basic", amount=0, parentfield="earnings"),
+		]
+		for r in rows:
+			r.get = (lambda rr: (lambda k, d=None: getattr(rr, k, d)))(r)
+		self.pe = ns(name="PE-12/2026-2027-1", company="Rinix Automation Pvt Ltd", payment_account="HDFC - RAPL",
+					 get_salary_slip_details=lambda withheld: rows)
+		self.pe.get = lambda k, d=None: getattr(self.pe, k, d)
+		modes = [("01", "Bank"), ("60", "Cash"), ("70", None), ("80", "Bank")]
+		names = [("01", "A"), ("60", "B"), ("70", "C"), ("80", "D")]
+		calls = {"n": 0}
+
+		def get_all(dt, filters=None, fields=None, as_list=False, **k):
+			calls["n"] += 1
+			return modes if "salary_mode" in (fields or []) else names
+
+		patches = [
+			mock.patch.object(ppay, "_employee_wise", lambda: True),
+			mock.patch.object(ppay, "_already_paid", lambda pe: ({"70"}, ["JE-1"])),
+			mock.patch.object(ppay.frappe, "get_all", get_all, create=True),
+			mock.patch.object(ppay.frappe.db, "get_value", lambda *a, **k: 0, create=True),
+			mock.patch.object(ppay.frappe, "get_cached_value", lambda *a, **k: "Cash - RAPL", create=True),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def test_groups(self):
+		p = ppay.plan(self.pe)
+		by = {g["mode"]: g for g in p["groups"]}
+		self.assertEqual(list(by["Bank"]["employees"]), ["01"])
+		self.assertEqual(by["Bank"]["total"], 18200)
+		self.assertEqual(by["Bank"]["account"], "HDFC - RAPL")
+		self.assertEqual(list(by["Cash"]["employees"]), ["60"])
+		self.assertEqual(by["Cash"]["account"], "Cash - RAPL")
+		self.assertEqual(len(p["skipped"]), 2)   # 70 already paid, 80 nothing to pay

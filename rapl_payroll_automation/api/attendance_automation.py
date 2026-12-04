@@ -280,7 +280,7 @@ def derive_attendance_fields(
 
 	derived["custom_late_mark_band"] = _pin("band", band_label)
 
-	if out_time and is_early_exit(out_time, attendance_date, settings):
+	if out_time and is_early_exit(out_time, attendance_date, settings, _shift_doc(shift, settings)):
 		is_half_day = True
 		derived["early_exit"] = 1
 
@@ -433,16 +433,38 @@ def match_late_band(in_time, settings):
 	return None, False
 
 
-def is_early_exit(out_time, attendance_date, settings):
-	"""Return True when out_time is before settings.early_exit_cutoff.
+EARLY_EXIT_FIELD = "custom_early_exit_before"
+
+
+def _shift_doc(shift, settings):
+	"""The Shift Type document for a name (or the reference shift); None if
+	it can't be loaded -- the Settings cutoff then applies."""
+	try:
+		return resolve_shift(shift, settings)
+	except Exception:
+		return None
+
+
+def early_exit_cutoff(settings, shift=None):
+	"""Shift Type > Early exit before (custom_early_exit_before) when set,
+	e.g. 18:30 on a 09:30-19:30 shift; else Settings > Early Exit Cutoff
+	(17:00)."""
+	own = getattr(shift, EARLY_EXIT_FIELD, None) if shift is not None else None
+	return own or settings.early_exit_cutoff
+
+
+def is_early_exit(out_time, attendance_date, settings, shift=None):
+	"""Return True when out_time is before the early-exit cutoff: the shift's
+	own (Shift Type > Early exit before) or Settings > Early Exit Cutoff.
 
 	Shared with the Console for the same reason as match_late_band(). Note this
-	is the app's own 17:00 penalty cutoff, NOT Shift Type's native early_exit
-	marking (which is disabled -- enable_early_exit_marking = 0).
+	is the app's own penalty cutoff, NOT Shift Type's native early_exit
+	marking (which is disabled -- enable_early_exit_marking = 0). `shift` is
+	the resolved Shift Type document (ot_engine.resolve_shift), or None.
 	"""
 	if not out_time:
 		return False
-	cutoff = get_datetime_combine(attendance_date, settings.early_exit_cutoff)
+	cutoff = get_datetime_combine(attendance_date, early_exit_cutoff(settings, shift))
 	return get_datetime(out_time) < cutoff
 
 

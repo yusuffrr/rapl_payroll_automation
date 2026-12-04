@@ -33,15 +33,22 @@ from rapl_payroll_automation.api.payroll_automation_utils import get_automation_
 
 # The three site Custom Fields made read-only by patch v0_5.
 COPY_FIELDS = ("custom_monthly_salary", "custom_basic", "custom_hra")
+# PF / ESI / PT ticks, copied from an assignment whose structure reads them
+# there (from Dec 2026; read-only on Employee since patch v0_11).
+TICK_FIELDS = ("custom_pf", "custom_esi", "custom_pt")
 # Everything the sync writes (each only if Employee has the field).
-FIELDS = COPY_FIELDS + ("custom_salary_structure", "ctc")
+FIELDS = COPY_FIELDS + ("custom_salary_structure", "ctc") + TICK_FIELDS
 
 
 def _assignment_in_force(employee, on_date):
 	fields = ["name", "base", "salary_structure"]
 	# CTC on the assignment is newer HRMS; read it only where the column exists.
-	if frappe.get_meta("Salary Structure Assignment").has_field("ctc"):
+	meta = frappe.get_meta("Salary Structure Assignment")
+	if meta.has_field("ctc"):
 		fields.append("ctc")
+	for f in ("custom_pf_applicable", "custom_esi_applicable", "custom_pt_applicable"):
+		if meta.has_field(f):
+			fields.append(f)
 	rows = frappe.get_all(
 		"Salary Structure Assignment",
 		filters={"employee": employee, "docstatus": 1, "from_date": ["<=", on_date]},
@@ -72,6 +79,15 @@ def salary_values(employee, on_date=None):
 		values["custom_salary_structure"] = ssa.salary_structure
 	if flt(ssa.get("ctc")) > 0:
 		values["ctc"] = flt(ssa.ctc)
+	# The ticks only when this structure takes them from the assignment;
+	# for an older structure the Employee ticks ARE the source, left alone.
+	from rapl_payroll_automation.api.statutory_ticks import EMPLOYEE_FIELD, SSA_FIELD, structure_reads
+
+	if any(f in ssa for f in SSA_FIELD.values()):
+		reads = structure_reads(ssa.get("salary_structure"))
+		for kind, emp_field in EMPLOYEE_FIELD.items():
+			if reads.get(kind) and SSA_FIELD[kind] in ssa:
+				values[emp_field] = 1 if ssa.get(SSA_FIELD[kind]) else 0
 	try:
 		doc = frappe.get_doc("Salary Structure Assignment", ssa.name)
 		_data, rows_by_type = doc._evaluate_all_components()

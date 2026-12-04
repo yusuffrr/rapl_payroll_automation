@@ -92,6 +92,9 @@ doc_events = {
 	# Employee > Monthly Gross Salary / Basic / HRA / Salary Structure / CTC are
 	# read-only copies of the assignment in force (api/salary_sync.py).
 	"Salary Structure Assignment": {
+		# A structure that reads PF / ESI / PT from the assignment, none ticked:
+		# warn (right for Scheme / Cash, a slip otherwise).
+		"validate": "rapl_payroll_automation.api.statutory_ticks.warn_missing_ticks",
 		"on_submit": "rapl_payroll_automation.api.salary_sync.on_assignment_change",
 		"on_cancel": "rapl_payroll_automation.api.salary_sync.on_assignment_change",
 	},
@@ -116,6 +119,8 @@ app_include_css = "rapl_attendance.bundle.css"
 # Form scripts (order-cost rollout, step 6).
 # employee_advance.js replaces Client Script "Employee Advance, Partial Payment Entry enabler".
 doctype_js = {
+	"Employee": "public/js/employee.js",
+	"Payroll Entry": "public/js/payroll_entry.js",
 	"Employee Advance": "public/js/employee_advance.js",
 	"Travel Request": "public/js/travel_request.js",
 }
@@ -162,6 +167,10 @@ fixtures = [
 					"Additional Salary-custom_reason",
 					"Shift Type-custom_ot_minimum_minutes",
 					"Employee-custom_flexible_hours",
+					"Salary Structure Assignment-custom_pf_applicable",
+					"Salary Structure Assignment-custom_esi_applicable",
+					"Salary Structure Assignment-custom_pt_applicable",
+					"Shift Type-custom_early_exit_before",
 				],
 			]
 		],

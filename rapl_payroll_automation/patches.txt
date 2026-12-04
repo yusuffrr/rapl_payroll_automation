@@ -11,3 +11,5 @@ rapl_payroll_automation.patches.v0_8.additional_salary_reason
 rapl_payroll_automation.patches.v0_9.holiday_ot_without_punches
 rapl_payroll_automation.patches.v0_10.shift_ot_minimum
 rapl_payroll_automation.patches.v0_10.flexible_hours
+rapl_payroll_automation.patches.v0_11.assignment_ticks
+rapl_payroll_automation.patches.v0_11.shift_early_exit

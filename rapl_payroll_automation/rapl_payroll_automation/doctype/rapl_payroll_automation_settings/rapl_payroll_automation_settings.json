@@ -29,6 +29,7 @@
     "advance_cutoff_day",
     "pay_ack_section",
     "pay_ack_required_from",
+    "statutory_ticks_from",
     "late_mark_rules_section",
     "count_late_marks_only_when_present",
     "statutory_section",
@@ -196,6 +197,12 @@
       "fieldtype": "Date",
       "label": "Pay acknowledgement required from",
       "description": "From this month on, a Salary Slip can only be submitted when the worker has signed the month's Pay Acknowledgement Register for exactly the slip's net pay (or an HR Manager exempted them). Leave empty to switch the check off."
+    },
+    {
+      "fieldname": "statutory_ticks_from",
+      "fieldtype": "Date",
+      "label": "PF / ESI / PT on assignment from",
+      "description": "From this date PF, ESI and PT are ticked on the Salary Structure Assignment (Employee > Change salary / ticks). Earlier months keep using the Employee ticks."
     },
     {
       "fieldname": "late_mark_rules_section",
