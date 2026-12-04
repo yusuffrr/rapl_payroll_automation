@@ -505,6 +505,9 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 				${res.month_in_progress ? "" : ack_controls(g.employee)}
 				${res.deductions_locked ? "" : `<button class="btn btn-xs btn-default ac-ded-add" data-employee="${esc_attr(g.employee)}"
 					title="${__("Add a one-off deduction (penalty, canteen, damage...) for this month")}">+ ${__("Deduction")}</button>`}
+				${(!res.deductions_locked && flt(res.held_balance) > 0) ? `<button class="btn btn-xs btn-default ac-held-release" data-employee="${esc_attr(g.employee)}"
+					data-held="${flt(res.held_balance)}"
+					title="${__("Salary held back in earlier months (Salary Withheld) and not yet paid")}">${__("Release held {0}", [format_currency(res.held_balance, null, 0)])}</button>` : ""}
 				<button class="btn btn-xs btn-default ac-pay-print" data-employee="${esc_attr(g.employee)}"
 					title="${__("Print this month's attendance and the full pay breakdown")}">${__("Print")}</button>
 				<span class="ac-pay-toggle">${__("breakdown")} ${open ? "&#9652;" : "&#9662;"}</span>
@@ -573,14 +576,14 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 			const cancel = (res.deductions_locked || d.recurring) ? ""
 				: `<a class="ac-ded-cancel" data-employee="${esc_attr(emp)}" data-name="${esc_attr(d.name)}"
 					title="${__("Cancel this deduction")}">&#10005;</a>`;
-			return `<span class="ac-ded-item" title="${who}">
+			return `<span class="ac-ded-item ${d.release ? "ac-ded-release" : ""}" title="${who}">
 				<a href="/app/additional-salary/${encodeURIComponent(d.name)}" target="_blank">${frappe.utils.escape_html(d.component)}</a>
-				&minus;${format_currency(d.amount)}
+				${d.release ? "+" : "&minus;"}${format_currency(d.amount)}
 				${d.reason ? `<span class="ea-dim">(${frappe.utils.escape_html(d.reason)})</span>` : ""}
 				${d.recurring ? `<span class="ea-dim">${__("every month")}</span>` : ""}
 				${cancel}</span>`;
 		}).join("");
-		return `<div class="ac-ded-list"><span class="ac-zone-h">${__("OTHER DEDUCTIONS")}</span>${items}
+		return `<div class="ac-ded-list"><span class="ac-zone-h">${__("OTHER DEDUCTIONS / RELEASES")}</span>${items}
 			${res.deductions_locked ? `<span class="ea-dim" title="${esc_attr(res.deductions_locked)}">${__("locked")}</span>` : ""}</div>`;
 	}
 
@@ -1267,6 +1270,44 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		});
 	});
 
+	$body.on("click", ".ac-held-release", function (e) {
+		e.stopPropagation();
+		const emp = String($(this).attr("data-employee"));
+		const held = flt($(this).attr("data-held"));
+		const g = state.data && state.data.groups.find((x) => x.employee === emp);
+		const range = loaded_period();
+		const d = new frappe.ui.Dialog({
+			title: __("Release held salary – {0} ({1})", [(g && g.employee_name) || emp, month_label(range)]),
+			fields: [
+				{ fieldtype: "HTML", options: `<p class="text-muted small">${__("Still held from earlier months: {0}", [format_currency(held)])}</p>` },
+				{ fieldname: "amount", fieldtype: "Currency", label: __("Amount to pay back this month"), reqd: 1, default: held },
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason"), reqd: 1,
+					description: __("e.g. 'Tool kit returned on 10 Jan'") },
+			],
+			primary_action_label: __("Release"),
+			primary_action(v) {
+				if (flt(v.amount) <= 0 || flt(v.amount) > held) {
+					frappe.msgprint(__("Enter an amount from 1 up to {0}.", [format_currency(held)]));
+					return;
+				}
+				d.get_primary_btn().prop("disabled", true);
+				frappe.call({
+					method: "rapl_payroll_automation.api.console_deductions.release_withheld",
+					args: { employee: emp, start_date: range.start, end_date: range.end, amount: v.amount, reason: v.reason },
+					freeze: true,
+					callback(r) {
+						d.hide();
+						frappe.show_alert({ message: __("Released {0}", [format_currency(v.amount)]), indicator: "green" });
+						draft_slip_note(r);
+						recompute_pay(emp);
+					},
+					always() { d.get_primary_btn().prop("disabled", false); },
+				});
+			},
+		});
+		d.show();
+	});
+
 	$body.on("click", ".ac-ded-cancel", function (e) {
 		e.stopPropagation();
 		e.preventDefault();
@@ -1275,7 +1316,7 @@ frappe.pages["attendance-console"].on_page_load = function (wrapper) {
 		const range = loaded_period();
 		const d = ((state.netpay.get(emp) || {}).manual_deductions || []).find((x) => x.name === name) || {};
 		frappe.confirm(
-			__("Cancel the {0} deduction of {1}?", [frappe.utils.escape_html(d.component || name), format_currency(d.amount || 0)]),
+			__("Cancel {0} of {1}?", [frappe.utils.escape_html(d.component || name), format_currency(d.amount || 0)]),
 			() => frappe.call({
 				method: "rapl_payroll_automation.api.console_deductions.cancel_deduction",
 				args: { name, start_date: range.start, end_date: range.end },

@@ -1457,3 +1457,48 @@ class RecalculateInBatches(unittest.TestCase):
 			out = acon.recalculate(names)
 		self.assertEqual(calls, [500, 500, 201])
 		self.assertEqual(len(out["applied"]), 1201)
+
+
+class ReleaseHeld(unittest.TestCase):
+	"""Release only what was held in earlier months and not yet paid back."""
+
+	def setUp(self):
+		self.made = []
+		emp = types.SimpleNamespace(name="70", company="Rinix Automation Pvt Ltd", date_of_joining="2025-01-10",
+									relieving_date=None)
+		emp.get = lambda k, d=None: getattr(emp, k, d)
+
+		def get_all(dt, filters=None, pluck=None, **k):
+			if filters.get("salary_component") == cded.WITHHELD:
+				return [5000] if str(filters["payroll_date"][1]) > "2026-12-01" else []
+			return [1000]   # released so far
+
+		def new_doc(dt):
+			d = _Doc(doctype=dt)
+			self.made.append(d)
+			return d
+
+		patches = [
+			mock.patch.object(cded, "_require_hr", lambda: None),
+			mock.patch.object(cded, "_employee", lambda e: emp),
+			mock.patch.object(cded, "_block_reason", lambda *a: None),
+			mock.patch.object(cded, "_slip", lambda *a: []),
+			mock.patch.object(cded.frappe, "get_all", get_all, create=True),
+			mock.patch.object(cded.frappe.db, "get_value", lambda *a, **k: "Earning", create=True),
+			mock.patch.object(cded.frappe, "new_doc", new_doc, create=True),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def test_balance_is_earlier_holds_minus_releases(self):
+		self.assertEqual(cded.held_balance("70", "2027-01-01"), 4000)
+		self.assertEqual(cded.held_balance("70", "2026-12-01"), 0)   # nothing held before December
+
+	def test_release_up_to_balance(self):
+		out = cded.release_withheld("70", "2027-01-01", "2027-01-31", 4000, "Tool kit returned")
+		d = self.made[0]
+		self.assertEqual((d.salary_component, d.amount, str(d.payroll_date)), (cded.RELEASED, 4000, "2027-01-01"))
+		self.assertEqual(out["still_held"], 0)
+		with self.assertRaises(frappe.ValidationError):
+			cded.release_withheld("70", "2027-01-01", "2027-01-31", 4500, "Tool kit returned")

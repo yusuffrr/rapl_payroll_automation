@@ -1775,12 +1775,17 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 	# submitted Additional Salary; listed so the Console can show each one
 	# with its reason and offer to cancel it.
 	try:
-		from rapl_payroll_automation.api.console_deductions import _block_reason, list_manual_deductions
+		from rapl_payroll_automation.api.console_deductions import (
+			_block_reason,
+			held_balance,
+			list_manual_deductions,
+		)
 
 		manual_deductions = list_manual_deductions(employee, start_date, end_date, settings)
 		deductions_locked = _block_reason(employee, getdate(start_date), getdate(end_date))
+		held = held_balance(employee, start_date)
 	except Exception:
-		manual_deductions, deductions_locked = [], None
+		manual_deductions, deductions_locked, held = [], None, 0
 
 	def listing(rows, table):
 		return [
@@ -1816,6 +1821,8 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 		"statutory_applied": statutory_applied,
 		"manual_deductions": manual_deductions,
 		"deductions_locked": deductions_locked,
+		# Salary held in earlier months and not yet paid back (Release button).
+		"held_balance": held,
 	}
 
 

@@ -182,3 +182,4 @@ select.ac-cell { padding-right: 2px; }
 .ac-month-banner { padding: 6px 10px; margin: 0 0 8px; border: 1px solid var(--border-color); border-radius: 6px; }
 .ac-future { opacity: .55; }
 .ac-emp-gross { color: var(--text-muted, #6c757d); }
+.ac-ded-item.ac-ded-release { color: var(--green-600, #2e7d32); }
