@@ -42,7 +42,11 @@ def structure_reads(structure):
 	this Salary Structure reads the assignment's tick. Cached per request."""
 	if not structure:
 		return {}
-	cache = frappe.local.__dict__.setdefault("rapl_structure_reads", {})
+	# frappe.local is a werkzeug Local (no __dict__): plain attribute access.
+	cache = getattr(frappe.local, "rapl_structure_reads", None)
+	if cache is None:
+		cache = {}
+		frappe.local.rapl_structure_reads = cache
 	if structure not in cache:
 		conditions = frappe.get_all(
 			"Salary Detail",

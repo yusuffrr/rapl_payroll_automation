@@ -1430,3 +1430,31 @@ class StructureReadsTicks(unittest.TestCase):
 		self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
 		self.assertFalse(stt.reads_all_ticks("Old 50-50"))
 		self.assertEqual(stt.structure_reads("Old 50-50"), {"pf": False, "esi": False, "pt": False})
+
+
+class StructureReadsOnWerkzeugLocal(unittest.TestCase):
+	"""frappe.local on a site has no __dict__ (werkzeug Local): the cache must still work."""
+
+	def test_cache_without_dict(self):
+		class Local:
+			__slots__ = ("_store",)
+
+			def __init__(self):
+				object.__setattr__(self, "_store", {})
+
+			def __getattr__(self, k):
+				try:
+					return self._store[k]
+				except KeyError:
+					raise AttributeError(k)
+
+			def __setattr__(self, k, v):
+				self._store[k] = v
+
+		calls = []
+		with mock.patch.object(stt.frappe, "local", Local(), create=True), \
+				mock.patch.object(stt.frappe, "get_all", lambda *a, **k: calls.append(1) or
+								  ["custom_pf_applicable", "custom_esi_applicable", "custom_pt_applicable"], create=True):
+			self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
+			self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
+		self.assertEqual(len(calls), 1)   # cached after the first read
