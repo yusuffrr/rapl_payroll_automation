@@ -1751,24 +1751,13 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 	# display-only on the real slip and are the slowest part of the calculation.
 	slip.calculate_net_pay(skip_tax_breakup_computation=True)
 
-	# The real Salary Slip re-derives PF / PT / ESI in a validate hook after
-	# calculate_net_pay(). Without running the same hook here the preview and
-	# the slip HR actually saves disagree on those three lines.
-	statutory_applied = False
+	# Reference fields only (PF / ESI / PT come from the structure formulas,
+	# already evaluated by calculate_net_pay() above).
 	try:
-		from rapl_payroll_automation.api.salary_slip_hooks import (
-			correct_statutory_deductions,
-			set_precomputed_fields,
-		)
+		from rapl_payroll_automation.api.salary_slip_hooks import set_precomputed_fields
+
 		set_precomputed_fields(slip, "before_validate")
-		injected_ot = sum(i["amount"] for i in injected if i["kind"] == "overtime")
-		if injected_ot:
-			slip.custom_overtime_for_pt = flt(slip.get("custom_overtime_for_pt")) + injected_ot
-		correct_statutory_deductions(slip, "validate")
-		statutory_applied = True
 	except Exception:
-		# Not logged inside the savepoint (it would be rolled back); the
-		# preview simply reports statutory_applied = False.
 		pass
 
 	# Hand-added deductions (penalty, canteen...): already on the slip as
@@ -1818,7 +1807,6 @@ def _build_net_pay_preview(employee, start_date, end_date, today, settings,
 		"deductions": listing(slip.deductions, "deductions"),
 		"injected": injected,
 		"already_submitted": already_submitted,
-		"statutory_applied": statutory_applied,
 		"manual_deductions": manual_deductions,
 		"deductions_locked": deductions_locked,
 		# Salary held in earlier months and not yet paid back (Release button).

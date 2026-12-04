@@ -145,19 +145,6 @@ if __name__ == "__main__":
 	unittest.main()
 
 
-class EsiRoundUp(unittest.TestCase):
-	def test_next_higher_rupee(self):
-		self.assertEqual(pm.esi_employee_contribution(15075), 114)     # 113.0625
-		self.assertEqual(pm.esi_employee_contribution(20000), 150)     # exactly 150
-		self.assertEqual(pm.esi_employee_contribution(14000), 105)     # exactly 105
-		self.assertEqual(pm.esi_employee_contribution(0), 0)
-
-	def test_tiny_real_fraction_rounds_up(self):
-		self.assertEqual(pm.esi_employee_contribution(13333.34), 101)  # 100.00005
-
-	def test_float_artefact_in_wages_ignored(self):
-		wages = 20000.000000000004           # what adding salary lines can produce
-		self.assertEqual(pm.esi_employee_contribution(wages), 150)
 
 
 class Waiver(unittest.TestCase):

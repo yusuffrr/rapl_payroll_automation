@@ -106,24 +106,6 @@ def late_deduction(day_units, per_day_rate):
 	return round_down_deduction(float(day_units or 0) * float(per_day_rate or 0))
 
 
-def esi_employee_contribution(wages, rate="0.0075"):
-	"""ESI employee contribution, rounded UP to the next whole rupee.
-
-	Wages are taken to paise first (they are money; this also removes float
-	artefacts such as 20000.000000000004 from adding salary lines), then
-	multiplied EXACTLY in decimal, then any fraction of a rupee rounds up:
-	  15,075.00 x 0.75% = 113.0625  -> 114
-	  13,333.34 x 0.75% = 100.00005 -> 101  (a real fraction, however small)
-	  20,000.00 x 0.75% = 150.00    -> 150
-	"""
-	from decimal import ROUND_CEILING
-
-	if not wages or float(wages) <= 0:
-		return 0
-	paise = Decimal(repr(float(wages))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-	exact = paise * Decimal(str(rate))
-	return int(exact.quantize(Decimal("1"), rounding=ROUND_CEILING))
-
 
 def _to_date(value):
 	if isinstance(value, date):

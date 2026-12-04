@@ -59,12 +59,12 @@ def _employee(employee):
 
 
 def managed_components(settings=None):
-	"""Components the Console, the structures or the statutory hook own."""
+	"""Components the Console or the salary structures own (PF / ESI / PT
+	are structure deductions, so they are excluded through the structures)."""
 	settings = settings or get_automation_settings()
 	own = {
 		settings.get(f)
-		for f in ("overtime_salary_component", "late_mark_salary_component", "advance_salary_component",
-				  "pf_salary_component", "pt_salary_component", "esi_salary_component")
+		for f in ("overtime_salary_component", "late_mark_salary_component", "advance_salary_component")
 	}
 	in_structures = set(frappe.get_all(
 		"Salary Detail",

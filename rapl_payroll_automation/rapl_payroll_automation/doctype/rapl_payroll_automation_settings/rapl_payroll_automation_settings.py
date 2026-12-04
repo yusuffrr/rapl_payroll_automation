@@ -140,9 +140,6 @@ class RAPLPayrollAutomationSettings(Document):
 			"hra_salary_component": "Earning",
 			"late_mark_salary_component": "Deduction",
 			"advance_salary_component": "Deduction",
-			"pf_salary_component": "Deduction",
-			"pt_salary_component": "Deduction",
-			"esi_salary_component": "Deduction",
 		}
 		for field, kind in expected.items():
 			name = self.get(field)

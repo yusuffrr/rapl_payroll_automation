@@ -19,19 +19,11 @@ required_apps = ["erpnext", "hrms"]
 # Attendance: Late Mark bands, Half Day (arrival past the last configured band
 #   OR pre-cutoff exit), Sunday/holiday guard (Holiday-List-driven), paid-leave
 #   guard.
-# Salary Slip: two hooks --
+# Salary Slip:
 #   before_validate: pre-fetches Overtime + Conveyance totals into
 #     custom_overtime_for_pt / custom_conveyance_for_deductions -- reference/
 #     audit fields on the slip only.
-#   validate: runs AFTER Salary Slip's own calculate_net_pay() completes and
-#     overwrites PF/PT/ESI deduction amounts in plain Python.
-#     NOTE: this is LIVE whenever pf_salary_component / pt_salary_component /
-#     esi_salary_component are filled in RAPL Payroll Automation Settings --
-#     and the form marks all three required (defaults PF / Professional Tax /
-#     ESI), so any save of Settings fills them. A blank field makes that one
-#     component a no-op. Changing these fields changes live payroll figures;
-#     review salary_slip_hooks.py first. (An older comment here said the hook
-#     was inert; that stopped being true when the fields became required.)
+#   PF / ESI / PT: salary structure formulas only (see salary_slip_hooks.py).
 # Employee Advance + the four documents that move money against it: maintain
 #   the custom_outstanding_balance field (paid - claimed - returned).
 #   Migrated from frappe_attachment_plus; logic unchanged.
@@ -41,7 +33,6 @@ doc_events = {
 	},
 	"Salary Slip": {
 		"before_validate": "rapl_payroll_automation.api.salary_slip_hooks.set_precomputed_fields",
-		"validate": "rapl_payroll_automation.api.salary_slip_hooks.correct_statutory_deductions",
 		# Pay Acknowledgement Register (api/pay_acknowledgement.py): no slip is
 		# submitted unless the worker signed for exactly its net pay.
 		"before_submit": "rapl_payroll_automation.api.pay_acknowledgement.before_salary_slip_submit",

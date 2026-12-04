@@ -316,62 +316,6 @@ class ProcessingDocs(unittest.TestCase):
 		processing_common.before_submit_processing_doc(self.doc([Row(1, employee="E1", amount=10)]))
 
 
-class Statutory(unittest.TestCase):
-	def test_pt_slabs(self):
-		pt = salary_slip_hooks._compute_pt
-		self.assertEqual(pt("Male", 8000, 0, 0, 0, "2026-10-01"), 175)
-		self.assertEqual(pt("Male", 9000, 2000, 0, 0, "2026-10-01"), 200)
-		self.assertEqual(pt("Male", 9000, 2000, 0, 0, "2026-02-01"), 300)
-		self.assertEqual(pt("Female", 20000, 0, 0, 0, "2026-10-01"), 0)
-		frappe.messages.clear()
-		self.assertEqual(pt(None, 50000, 0, 0, 0, "2026-10-01"), 0)
-		self.assertTrue(frappe.messages)  # blank gender is reported, not silent
-
-	def test_esi_rounds_up_to_next_rupee(self):
-		from rapl_payroll_automation.api.payroll_math import esi_employee_contribution
-		doc = ns(deductions=[ns(salary_component="ESI", amount=0)])
-		salary_slip_hooks._set_deduction_amount(
-			doc, "ESI", esi_employee_contribution(15075), rounding=int)
-		self.assertEqual(doc.deductions[0].amount, 114)  # 113.06 -> 114, not 113
-
-	def test_whole_hook_pf_pt_esi(self):
-		"""correct_statutory_deductions end to end on a fake slip."""
-		class Slip(types.SimpleNamespace):
-			def set_net_pay(self):
-				self.net_called = True
-
-		slip = Slip(
-			employee="E1", start_date="2026-10-01",
-			custom_conveyance_for_deductions=0, custom_overtime_for_pt=75,
-			earnings=[ns(salary_component="Basic", amount=12000),
-					  ns(salary_component="HRA", amount=3000)],
-			deductions=[ns(salary_component="PF", amount=0),
-						ns(salary_component="Professional Tax", amount=0),
-						ns(salary_component="ESI", amount=0)],
-		)
-		emp = types.SimpleNamespace(gender="Male", custom_pf=1, custom_pt=1, custom_esi=1)
-		cfg = settings(pf_salary_component="PF", pt_salary_component="Professional Tax",
-					   esi_salary_component="ESI", basic_salary_component=None,
-					   hra_salary_component=None)
-		orig_db, orig_cfg = frappe.db.get_value, salary_slip_hooks.get_automation_settings
-		frappe.db.get_value = lambda *a, **k: emp
-		salary_slip_hooks.get_automation_settings = lambda: cfg
-		try:
-			salary_slip_hooks.correct_statutory_deductions(slip, "validate")
-		finally:
-			frappe.db.get_value, salary_slip_hooks.get_automation_settings = orig_db, orig_cfg
-		amounts = {d.salary_component: d.amount for d in slip.deductions}
-		self.assertEqual(amounts["PF"], 1440)                 # 12% of 12,000
-		self.assertEqual(amounts["Professional Tax"], 200)    # Male, > 10,000, not Feb
-		self.assertEqual(amounts["ESI"], 114)                 # 15,075 x 0.75% = 113.06 -> up
-		self.assertTrue(slip.net_called)
-
-	def test_deduction_rounding_is_half_up(self):
-		doc = ns(deductions=[ns(salary_component="PF", amount=0)])
-		salary_slip_hooks._set_deduction_amount(doc, "PF", 1234.5)
-		self.assertEqual(doc.deductions[0].amount, 1235)  # round() would give 1234
-		salary_slip_hooks._set_deduction_amount(doc, "PF", 1235.5)
-		self.assertEqual(doc.deductions[0].amount, 1236)
 
 
 if __name__ == "__main__":
@@ -547,13 +491,6 @@ class AuditRound4(unittest.TestCase):
 		self.assertEqual(doc.custom_outstanding_balance, 500)
 
 
-class StatutoryRows(unittest.TestCase):
-	def test_all_rows_of_a_component_are_summed(self):
-		doc = ns(earnings=[ns(salary_component="Conveyance", amount=500),
-						   ns(salary_component="Basic", amount=10000),
-						   ns(salary_component="Conveyance", amount=300)])
-		self.assertEqual(salary_slip_hooks._row_or(doc, "Conveyance", 999), 800)
-		self.assertEqual(salary_slip_hooks._row_or(doc, "Overtime", 75), 75)   # no row -> fallback
 
 
 from rapl_payroll_automation.rapl_payroll_automation.doctype.rapl_late_mark_processing import (  # noqa: E402
@@ -1305,38 +1242,6 @@ from rapl_payroll_automation.api import statutory_ticks as stt  # noqa: E402
 from rapl_payroll_automation.api import payroll_payments as ppay  # noqa: E402
 
 
-class AssignmentTicks(unittest.TestCase):
-	"""PF / ESI / PT from the Salary Structure Assignment when the structure reads them there."""
-
-	CONDITIONS = {
-		"RAPL 50-50": ["custom_pf_applicable", "custom_esi_applicable", "custom_pt_applicable", None],
-		"Old 50-50": ["custom_pf == 1", "custom_esi == 1", "custom_pt == 1"],
-	}
-
-	def setUp(self):
-		frappe.local.__dict__.pop("rapl_structure_reads", None)
-		emp = {"custom_pf": 0, "custom_esi": 0, "custom_pt": 1}
-		patches = [
-			mock.patch.object(stt.frappe, "get_all", lambda dt, filters=None, pluck=None, **k:
-							  self.CONDITIONS.get(filters["parent"], []), create=True),
-			mock.patch.object(stt.frappe.db, "get_value", lambda *a, **k: dict(emp), create=True),
-		]
-		for p in patches:
-			p.start()
-			self.addCleanup(p.stop)
-
-	def test_new_structure_reads_assignment(self):
-		ssa = {"custom_pf_applicable": 1, "custom_esi_applicable": 1, "custom_pt_applicable": 0}
-		self.assertEqual(stt.slip_ticks("29", "RAPL 50-50", ssa), {"pf": True, "esi": True, "pt": False})
-		self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
-
-	def test_old_structure_reads_employee(self):
-		ssa = {"custom_pf_applicable": 1, "custom_esi_applicable": 1, "custom_pt_applicable": 0}
-		self.assertEqual(stt.slip_ticks("29", "Old 50-50", ssa), {"pf": False, "esi": False, "pt": True})
-		self.assertFalse(stt.reads_all_ticks("Old 50-50"))
-
-	def test_no_assignment_falls_back(self):
-		self.assertEqual(stt.slip_ticks("29", "RAPL 50-50", None), {"pf": False, "esi": False, "pt": True})
 
 
 class EarlyExitPerShift(unittest.TestCase):
@@ -1502,3 +1407,26 @@ class ReleaseHeld(unittest.TestCase):
 		self.assertEqual(out["still_held"], 0)
 		with self.assertRaises(frappe.ValidationError):
 			cded.release_withheld("70", "2027-01-01", "2027-01-31", 4500, "Tool kit returned")
+
+
+
+
+class StructureReadsTicks(unittest.TestCase):
+	"""Which structures take PF / ESI / PT from the assignment (the Change salary / ticks list)."""
+
+	CONDITIONS = {
+		"RAPL 50-50": ["custom_pf_applicable", "custom_esi_applicable", "custom_pt_applicable", None],
+		"Old 50-50": ["custom_pf == 1", "custom_esi == 1", "custom_pt == 1"],
+	}
+
+	def setUp(self):
+		frappe.local.__dict__.pop("rapl_structure_reads", None)
+		p = mock.patch.object(stt.frappe, "get_all", lambda dt, filters=None, pluck=None, **k:
+							  self.CONDITIONS.get(filters["parent"], []), create=True)
+		p.start()
+		self.addCleanup(p.stop)
+
+	def test_reads(self):
+		self.assertTrue(stt.reads_all_ticks("RAPL 50-50"))
+		self.assertFalse(stt.reads_all_ticks("Old 50-50"))
+		self.assertEqual(stt.structure_reads("Old 50-50"), {"pf": False, "esi": False, "pt": False})

@@ -35,9 +35,6 @@
     "statutory_section",
     "basic_salary_component",
     "hra_salary_component",
-    "pf_salary_component",
-    "pt_salary_component",
-    "esi_salary_component",
     "grade_rules_section",
     "grade_ot_rules"
   ],
@@ -234,30 +231,6 @@
       "options": "Salary Component",
       "label": "HRA Salary Component",
       "description": "Earning read as HRA in the PT / ESI recomputation. Blank = a component named exactly 'HRA'."
-    },
-    {
-      "fieldname": "pf_salary_component",
-      "fieldtype": "Link",
-      "label": "PF Salary Component",
-      "options": "Salary Component",
-      "default": "PF",
-      "reqd": 1
-    },
-    {
-      "fieldname": "pt_salary_component",
-      "fieldtype": "Link",
-      "label": "PT Salary Component",
-      "options": "Salary Component",
-      "default": "Professional Tax",
-      "reqd": 1
-    },
-    {
-      "fieldname": "esi_salary_component",
-      "fieldtype": "Link",
-      "label": "ESI Salary Component",
-      "options": "Salary Component",
-      "default": "ESI",
-      "reqd": 1
     },
     {
       "fieldname": "grade_rules_section",

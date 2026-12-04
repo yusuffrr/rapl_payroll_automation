@@ -12,10 +12,11 @@ assignment from the 1st of a month and earlier months keep theirs.
       assignment's fields AND the Employee's into one formula context, the
       Employee's last, so same-named Employee fields would override them.
 
-Which ticks a slip uses is decided by its Salary Structure: a structure whose
-PF / ESI / PT row condition reads custom_*_applicable takes the assignment's
-tick; an older structure (condition on custom_pf, ...) keeps reading the
-Employee's. So November and earlier work exactly as before.
+Which ticks a slip uses is decided by its Salary Structure's deduction-row
+conditions (HRMS evaluates them): a structure whose PF / ESI / PT condition
+reads custom_*_applicable takes the assignment's tick; an older structure
+(condition on custom_pf, ...) keeps reading the Employee's. So November and
+earlier work exactly as before. The amounts are the structure formulas'.
 
 The Employee ticks become read-only copies of the assignment in force today
 (api/salary_sync.py), changed only through Employee > Change salary / ticks
@@ -56,28 +57,6 @@ def structure_reads(structure):
 def reads_all_ticks(structure):
 	reads = structure_reads(structure)
 	return all(reads.get(k) for k in KINDS)
-
-
-def slip_ticks(employee, structure, assignment):
-	"""{'pf': bool, 'esi': bool, 'pt': bool} for a salary slip.
-
-	`assignment` is the slip's Salary Structure Assignment as a dict (the
-	slip's own _salary_structure_assignment, which holds every column) or
-	None. Each tick comes from the assignment when the structure's condition
-	reads it there, else from the Employee."""
-	reads = structure_reads(structure)
-	emp = frappe.db.get_value("Employee", employee, list(EMPLOYEE_FIELD.values()), as_dict=True) or {}
-	out = {}
-	for k in KINDS:
-		if reads.get(k) and assignment is not None:
-			out[k] = bool(cint(_field(assignment, SSA_FIELD[k])))
-		else:
-			out[k] = bool(cint(_field(emp, EMPLOYEE_FIELD[k])))
-	return out
-
-
-def _field(obj, name):
-	return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
 def ticks_from():
